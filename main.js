@@ -1,4 +1,4 @@
-const { app, BrowserWindow, session, ipcMain, dialog, shell } = require("electron");
+const { app, BrowserWindow, session, ipcMain, dialog, shell, webContents } = require("electron");
 const path = require("path");
 const fs = require("fs");
 
@@ -217,6 +217,124 @@ ipcMain.on("open-customize-sidebar", () => {
       win.webContents.send("open-customize-sidebar");
     }
   });
+});
+
+// ── Picture-in-Picture (Floating Video) Cross-Frame Controller ──────────
+async function inspectWebContentsVideos(wc) {
+  if (!wc || wc.isDestroyed() || !wc.mainFrame) {
+    return { pipFrame: null, best: null };
+  }
+
+  const frames = wc.mainFrame.framesInSubtree || [wc.mainFrame];
+  let pipFrame = null;
+  let best = null;
+  let bestScore = -1;
+
+  for (const frame of frames) {
+    try {
+      const info = await frame.executeJavaScript(`
+        (() => {
+          const hasPip = Boolean(document.pictureInPictureElement);
+          const videos = Array.from(document.querySelectorAll("video")).map((v, index) => {
+            const rect = v.getBoundingClientRect();
+            const area = Math.max(0, rect.width) * Math.max(0, rect.height);
+            const hasSource = Boolean(v.currentSrc || v.src || v.srcObject || v.querySelector("source"));
+            return {
+              index,
+              playing: !v.paused && !v.ended && v.readyState >= 2,
+              readyState: v.readyState,
+              hasSource,
+              area
+            };
+          }).filter(v => v.area > 400 || v.hasSource || v.readyState >= 1);
+          return { hasPip, videos };
+        })()
+      `);
+
+      if (info && info.hasPip) {
+        pipFrame = frame;
+        break;
+      }
+
+      if (info && Array.isArray(info.videos)) {
+        for (const vid of info.videos) {
+          const score =
+            (vid.playing ? 100000000 : 0) +
+            (vid.readyState >= 2 ? 1000000 : 0) +
+            (vid.hasSource ? 10000 : 0) +
+            vid.area;
+          if (score > bestScore) {
+            bestScore = score;
+            best = { frame, ...vid };
+          }
+        }
+      }
+    } catch {
+      // Cross-origin or detached frame that cannot execute script yet; skip safely
+    }
+  }
+
+  return { pipFrame, best };
+}
+
+ipcMain.handle("toggle-pip", async (event, { webContentsId, action = "toggle" } = {}) => {
+  try {
+    const wc = webContentsId ? webContents.fromId(webContentsId) : null;
+    if (!wc || wc.isDestroyed()) {
+      return { success: false, reason: "no-webcontents" };
+    }
+
+    const { pipFrame, best } = await inspectWebContentsVideos(wc);
+
+    if (pipFrame) {
+      if (action === "inspect") {
+        return { success: true, hasVideo: true, inPip: true };
+      }
+      await pipFrame.executeJavaScript(
+        `document.pictureInPictureElement ? document.exitPictureInPicture() : Promise.resolve()`,
+        true
+      );
+      return { success: true, action: "exited" };
+    }
+
+    if (action === "exit") {
+      return { success: true, action: "none" };
+    }
+
+    if (!best) {
+      return { success: false, hasVideo: false, reason: "no-video" };
+    }
+
+    if (action === "inspect") {
+      return { success: true, hasVideo: true, inPip: false, playing: best.playing };
+    }
+
+    const res = await best.frame.executeJavaScript(`
+      (async () => {
+        const v = document.querySelectorAll("video")[${best.index}];
+        if (!v) return { success: false, error: "Video element not found" };
+        v.disablePictureInPicture = false;
+        v.removeAttribute("disablepictureinpicture");
+        if (!v.dataset.mrskyPipBound) {
+          v.dataset.mrskyPipBound = "1";
+          v.addEventListener("enterpictureinpicture", () => console.log("MRSKY_PIP_STATE:ENTER"));
+          v.addEventListener("leavepictureinpicture", () => console.log("MRSKY_PIP_STATE:LEAVE"));
+        }
+        if (v.readyState === 0) {
+          try { await v.play(); } catch (e) {}
+        }
+        await v.requestPictureInPicture();
+        return { success: true, width: v.videoWidth || 0, height: v.videoHeight || 0 };
+      })()
+    `, true);
+
+    if (res && res.success) {
+      return { success: true, action: "entered", width: res.width, height: res.height };
+    }
+    return { success: false, reason: "failed", error: res?.error || "Could not start PiP" };
+  } catch (err) {
+    return { success: false, reason: "error", error: err.message };
+  }
 });
 
 // ── Shortcuts Persistence (JSON file in userData) ─────────────────────────

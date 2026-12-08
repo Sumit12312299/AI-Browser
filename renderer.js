@@ -16,6 +16,10 @@ let totalBlockedAds = 0;
 let downloads = [];
 let isDownloadsTrayOpen = false;
 
+// Picture-in-Picture State
+let pipTabId = null;
+const tabsPlayingMedia = new Set();
+
 function getActiveWebview() {
   return activeTabId ? document.getElementById(activeTabId) : null;
 }
@@ -130,6 +134,132 @@ function toggleDevTools() {
     wv.closeDevTools();
   } else if (typeof wv.openDevTools === "function") {
     wv.openDevTools();
+  }
+}
+
+// ══════════════════════════════════════════════════════════════════
+// 📺 PICTURE-IN-PICTURE (FLOATING VIDEO)
+// ══════════════════════════════════════════════════════════════════
+function refreshPipUI(hasVideoOverride) {
+  const pipBtn = document.getElementById("pip-btn");
+  if (pipBtn) {
+    pipBtn.classList.toggle("pip-active", Boolean(pipTabId));
+    const hasPlaying = activeTabId ? tabsPlayingMedia.has(activeTabId) : false;
+    const hasVideo = typeof hasVideoOverride === "boolean" ? (hasVideoOverride || hasPlaying) : hasPlaying;
+    pipBtn.classList.toggle("has-video", hasVideo);
+    pipBtn.title = pipTabId
+      ? "Exit Picture-in-Picture (Alt+P)"
+      : "Picture-in-Picture / Floating Video (Alt+P)";
+  }
+
+  document.querySelectorAll(".vertical-tab").forEach((btn) => {
+    btn.classList.toggle("in-pip", btn.id === `btn-${pipTabId}`);
+  });
+}
+
+async function inspectTabVideoState(tabId) {
+  if (!tabId || tabId !== activeTabId) return;
+  const wv = document.getElementById(tabId);
+  if (!wv || typeof wv.getWebContentsId !== "function") return;
+  try {
+    const wcId = wv.getWebContentsId();
+    const res = await ipcRenderer.invoke("toggle-pip", { webContentsId: wcId, action: "inspect" });
+    if (tabId === activeTabId) {
+      refreshPipUI(Boolean(res && res.hasVideo));
+    }
+  } catch {}
+}
+
+async function togglePictureInPicture() {
+  const activeWv = getActiveWebview();
+  if (!activeWv) return;
+
+  // 1. If a tab currently has PiP open: exit it (or switch if active tab has playing video)
+  if (pipTabId) {
+    const pipWv = document.getElementById(pipTabId);
+    if (pipTabId !== activeTabId && typeof activeWv.getWebContentsId === "function") {
+      try {
+        const inspectActive = await ipcRenderer.invoke("toggle-pip", {
+          webContentsId: activeWv.getWebContentsId(),
+          action: "inspect"
+        });
+        if (inspectActive && inspectActive.playing) {
+          if (pipWv && typeof pipWv.getWebContentsId === "function") {
+            await ipcRenderer.invoke("toggle-pip", { webContentsId: pipWv.getWebContentsId(), action: "exit" });
+          }
+          const enterRes = await ipcRenderer.invoke("toggle-pip", {
+            webContentsId: activeWv.getWebContentsId(),
+            action: "toggle"
+          });
+          if (enterRes && enterRes.success && enterRes.action === "entered") {
+            pipTabId = activeTabId;
+            refreshPipUI(true);
+            showToast("Switched Floating Video to current tab", "success");
+            return;
+          }
+        }
+      } catch {}
+    }
+
+    if (pipWv && typeof pipWv.getWebContentsId === "function") {
+      await ipcRenderer.invoke("toggle-pip", { webContentsId: pipWv.getWebContentsId(), action: "exit" });
+    }
+    pipTabId = null;
+    refreshPipUI();
+    inspectTabVideoState(activeTabId);
+    showToast("Picture-in-Picture closed", "info");
+    return;
+  }
+
+  // 2. Try entering PiP on the active tab
+  try {
+    const wcId = typeof activeWv.getWebContentsId === "function" ? activeWv.getWebContentsId() : null;
+    if (wcId) {
+      const res = await ipcRenderer.invoke("toggle-pip", { webContentsId: wcId, action: "toggle" });
+      if (res && res.success) {
+        if (res.action === "entered") {
+          pipTabId = activeTabId;
+          refreshPipUI(true);
+          showToast("Floating video started (Picture-in-Picture)", "success");
+        } else if (res.action === "exited") {
+          pipTabId = null;
+          refreshPipUI();
+        }
+        return;
+      }
+
+      // 3. No video on active tab -> check background tabs with playing media or videos
+      if (res && res.reason === "no-video") {
+        const allWebviews = Array.from(document.querySelectorAll("#webviews webview"));
+        for (const wv of allWebviews) {
+          if (wv.id === activeTabId || typeof wv.getWebContentsId !== "function") continue;
+          const bgRes = await ipcRenderer.invoke("toggle-pip", {
+            webContentsId: wv.getWebContentsId(),
+            action: "inspect"
+          });
+          if (bgRes && bgRes.hasVideo) {
+            const enterBg = await ipcRenderer.invoke("toggle-pip", {
+              webContentsId: wv.getWebContentsId(),
+              action: "toggle"
+            });
+            if (enterBg && enterBg.success && enterBg.action === "entered") {
+              pipTabId = wv.id;
+              refreshPipUI();
+              const title = document.getElementById("btn-" + wv.id)?.title || "background tab";
+              showToast(`Floating video from: ${title}`, "success");
+              return;
+            }
+          }
+        }
+        showToast("Play a video first to use Picture-in-Picture", "info");
+        return;
+      }
+
+      showToast(res?.error || "Could not start Picture-in-Picture", "error");
+    }
+  } catch (err) {
+    console.error("PiP error:", err);
+    showToast("Could not start Picture-in-Picture", "error");
   }
 }
 
@@ -374,8 +504,15 @@ function createTab(startURL = getHomepagePath()) {
   });
 
   // Navigation sync with URL bar, Favicon & History
-  const onNavigate = (e) => {
+  const onNavigate = (e, isFullNavigation = false) => {
     const isLocal = e.url.startsWith("file://");
+    if (isFullNavigation) {
+      tabsPlayingMedia.delete(tabId);
+      if (pipTabId === tabId) {
+        pipTabId = null;
+      }
+    }
+
     if (!isLocal) {
       try {
         const domain = new URL(e.url).hostname;
@@ -390,11 +527,12 @@ function createTab(startURL = getHomepagePath()) {
       if (!isLocal) {
         saveHistory(e.url);
       }
+      refreshPipUI();
     }
   };
 
-  webview.addEventListener("did-navigate", onNavigate);
-  webview.addEventListener("did-navigate-in-page", onNavigate);
+  webview.addEventListener("did-navigate", (e) => onNavigate(e, true));
+  webview.addEventListener("did-navigate-in-page", (e) => onNavigate(e, false));
 
   // Sync wallpaper directly from homepage webview to top navbar & theme!
   webview.addEventListener("dom-ready", async () => {
@@ -412,6 +550,19 @@ function createTab(startURL = getHomepagePath()) {
       toggleCustomizeSidebar(true);
       return;
     }
+    if (e.message === "MRSKY_PIP_STATE:ENTER") {
+      pipTabId = tabId;
+      refreshPipUI(true);
+      return;
+    }
+    if (e.message === "MRSKY_PIP_STATE:LEAVE") {
+      if (pipTabId === tabId) {
+        pipTabId = null;
+        refreshPipUI();
+        inspectTabVideoState(activeTabId);
+      }
+      return;
+    }
     if (e.message && e.message.startsWith("MRSKY_WALLPAPER:")) {
       const val = e.message.slice("MRSKY_WALLPAPER:".length).trim();
       if (val === "CLEAR") {
@@ -422,6 +573,16 @@ function createTab(startURL = getHomepagePath()) {
         ipcRenderer.invoke("save-wallpaper-config", { url: val, fit: "smart", dim: "50" });
       }
     }
+  });
+
+  webview.addEventListener("media-started-playing", () => {
+    tabsPlayingMedia.add(tabId);
+    if (activeTabId === tabId) refreshPipUI(true);
+  });
+
+  webview.addEventListener("media-paused", () => {
+    tabsPlayingMedia.delete(tabId);
+    if (activeTabId === tabId) inspectTabVideoState(tabId);
   });
 
   // Loading animation indicator
@@ -437,6 +598,7 @@ function createTab(startURL = getHomepagePath()) {
       reloadBtn.classList.remove("is-loading");
       reloadBtn.title = "Reload";
     }
+    inspectTabVideoState(tabId);
   });
 
   // Open links with target="_blank" in a new tab
@@ -478,6 +640,9 @@ function switchTab(tabId) {
       reloadBtn.classList.remove("is-loading");
     }
   }
+
+  refreshPipUI();
+  inspectTabVideoState(tabId);
 }
 
 function toggleVerticalTabsCollapse() {
@@ -493,8 +658,13 @@ function closeTab(tabId) {
   if (!tabBtn || !webview) return;
 
   const wasActive = activeTabId === tabId;
+  tabsPlayingMedia.delete(tabId);
+  if (pipTabId === tabId) {
+    pipTabId = null;
+  }
   tabBtn.remove();
   webview.remove();
+  refreshPipUI();
 
   if (wasActive) {
     const remaining = document.querySelector("#webviews webview");
@@ -891,6 +1061,10 @@ window.addEventListener("DOMContentLoaded", () => {
     if (e.ctrlKey && e.key.toLowerCase() === "l") {
       e.preventDefault();
       urlInput.focus();
+    }
+    if (e.altKey && e.key.toLowerCase() === "p") {
+      e.preventDefault();
+      togglePictureInPicture();
     }
     if (e.altKey && e.key === "ArrowLeft") {
       e.preventDefault();

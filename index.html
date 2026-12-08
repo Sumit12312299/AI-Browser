@@ -58,6 +58,15 @@
 
       <!-- Features & Power Tools -->
       <div class="nav-actions">
+        <!-- 📺 Picture-in-Picture (Floating Video) Button -->
+        <button class="nav-btn pip-nav-btn" id="pip-btn" onclick="togglePictureInPicture()" title="Picture-in-Picture / Floating Video (Alt+P)">
+          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <rect x="2" y="4" width="20" height="16" rx="2" ry="2"></rect>
+            <rect x="12" y="11" width="8" height="6" rx="1" fill="currentColor" stroke="none"></rect>
+          </svg>
+          <span class="pip-ready-dot" id="pip-ready-dot"></span>
+        </button>
+
         <!-- 📸 Screenshot Tool Button -->
         <button class="nav-btn" onclick="takePageScreenshot()" title="Take Screenshot (Ctrl+Shift+S)">
           <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
