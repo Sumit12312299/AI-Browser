@@ -15,10 +15,18 @@ let totalBlockedAds = 0;
 // Downloads State
 let downloads = [];
 let isDownloadsTrayOpen = false;
+let downloadsUiRaf = null;
 
 // Picture-in-Picture State
 let pipTabId = null;
 const tabsPlayingMedia = new Set();
+let pipInspectTimer = null;
+
+// Wallpaper Theme Cache
+let lastAppliedWallpaperUrl = null;
+let dimSaveTimer = null;
+let dimPreviewRaf = null;
+let pendingDimVal = null;
 
 function getActiveWebview() {
   return activeTabId ? document.getElementById(activeTabId) : null;
@@ -157,17 +165,21 @@ function refreshPipUI(hasVideoOverride) {
   });
 }
 
-async function inspectTabVideoState(tabId) {
+function inspectTabVideoState(tabId) {
   if (!tabId || tabId !== activeTabId) return;
-  const wv = document.getElementById(tabId);
-  if (!wv || typeof wv.getWebContentsId !== "function") return;
-  try {
-    const wcId = wv.getWebContentsId();
-    const res = await ipcRenderer.invoke("toggle-pip", { webContentsId: wcId, action: "inspect" });
-    if (tabId === activeTabId) {
-      refreshPipUI(Boolean(res && res.hasVideo));
-    }
-  } catch {}
+  clearTimeout(pipInspectTimer);
+  pipInspectTimer = setTimeout(async () => {
+    if (tabId !== activeTabId) return;
+    const wv = document.getElementById(tabId);
+    if (!wv || typeof wv.getWebContentsId !== "function") return;
+    try {
+      const wcId = wv.getWebContentsId();
+      const res = await ipcRenderer.invoke("toggle-pip", { webContentsId: wcId, action: "inspect" });
+      if (tabId === activeTabId) {
+        refreshPipUI(Boolean(res && res.hasVideo));
+      }
+    } catch {}
+  }, 80);
 }
 
 async function togglePictureInPicture() {
@@ -272,6 +284,9 @@ function toggleDownloadsTray() {
   if (tray) {
     tray.classList.toggle("open", isDownloadsTrayOpen);
   }
+  if (isDownloadsTrayOpen) {
+    renderDownloadsListNow();
+  }
 }
 
 function setupDownloadsListener() {
@@ -323,19 +338,29 @@ function setupDownloadsListener() {
 }
 
 function updateDownloadsUI() {
-  const list = document.getElementById("downloads-list");
-  const badge = document.getElementById("download-badge");
-  if (!list) return;
-
-  const activeCount = downloads.filter(d => d.state === "progressing").length;
-  if (badge) {
-    if (activeCount > 0) {
-      badge.style.display = "inline-flex";
-      badge.innerText = activeCount;
-    } else {
-      badge.style.display = "none";
+  if (downloadsUiRaf) return;
+  downloadsUiRaf = requestAnimationFrame(() => {
+    downloadsUiRaf = null;
+    const badge = document.getElementById("download-badge");
+    const activeCount = downloads.filter(d => d.state === "progressing").length;
+    if (badge) {
+      if (activeCount > 0) {
+        badge.style.display = "inline-flex";
+        badge.innerText = activeCount;
+      } else {
+        badge.style.display = "none";
+      }
     }
-  }
+
+    if (isDownloadsTrayOpen) {
+      renderDownloadsListNow();
+    }
+  });
+}
+
+function renderDownloadsListNow() {
+  const list = document.getElementById("downloads-list");
+  if (!list) return;
 
   if (downloads.length === 0) {
     list.innerHTML = `<div class="empty-downloads">No recent downloads</div>`;
@@ -534,13 +559,12 @@ function createTab(startURL = getHomepagePath()) {
   webview.addEventListener("did-navigate", (e) => onNavigate(e, true));
   webview.addEventListener("did-navigate-in-page", (e) => onNavigate(e, false));
 
-  // Sync wallpaper directly from homepage webview to top navbar & theme!
+  // Sync wallpaper directly from homepage webview to top navbar & theme (only if changed)
   webview.addEventListener("dom-ready", async () => {
     try {
       const url = await webview.executeJavaScript("localStorage.getItem('wallpaper_url')");
-      if (url) {
+      if (url && url.replace(/\\/g, "/") !== lastAppliedWallpaperUrl) {
         applyWallpaperTheme(url);
-        ipcRenderer.invoke("save-wallpaper-config", { url, fit: "smart", dim: "50" });
       }
     } catch(e) {}
   });
@@ -611,12 +635,12 @@ function createTab(startURL = getHomepagePath()) {
 }
 
 function switchTab(tabId) {
-  document.querySelectorAll("#webviews webview").forEach((wv) => {
-    wv.classList.remove("active-view");
-  });
-  document.querySelectorAll(".vertical-tab").forEach((btn) => {
-    btn.classList.remove("active");
-  });
+  if (activeTabId === tabId) return;
+
+  if (activeTabId) {
+    document.getElementById(activeTabId)?.classList.remove("active-view");
+    document.getElementById("btn-" + activeTabId)?.classList.remove("active");
+  }
 
   const activeWebview = document.getElementById(tabId);
   const activeBtn = document.getElementById("btn-" + tabId);
@@ -624,7 +648,10 @@ function switchTab(tabId) {
 
   activeWebview.classList.add("active-view");
   activeTabId = tabId;
-  if (activeBtn) activeBtn.classList.add("active");
+  if (activeBtn) {
+    activeBtn.classList.add("active");
+    activeBtn.scrollIntoView({ block: "nearest", behavior: "smooth" });
+  }
 
   try {
     const curUrl = (typeof activeWebview.getURL === "function") ? activeWebview.getURL() : activeWebview.src;
@@ -748,6 +775,7 @@ function applyWallpaperTheme(imageUrl) {
   if (!ambient) return;
 
   if (!imageUrl) {
+    lastAppliedWallpaperUrl = null;
     ambient.style.display = "none";
     ambient.style.backgroundImage = "none";
     document.documentElement.style.removeProperty("--theme-accent");
@@ -758,6 +786,10 @@ function applyWallpaperTheme(imageUrl) {
 
   // 1. Format URL cleanly with forward slashes for CSS compatibility
   const cleanUrl = imageUrl.replace(/\\/g, "/");
+  if (cleanUrl === lastAppliedWallpaperUrl) {
+    return;
+  }
+  lastAppliedWallpaperUrl = cleanUrl;
   ambient.style.backgroundImage = `url("${cleanUrl}")`;
   ambient.style.display = "block";
 
@@ -885,23 +917,33 @@ function setSidebarFitMode(mode) {
 
 function handleSidebarDimChange(val) {
   currentSidebarDim = parseInt(val);
+  pendingDimVal = val;
   const textEl = document.getElementById("sidebarDimText");
   if (textEl) textEl.innerText = `${val}%`;
 
-  document.querySelectorAll("#webviews webview").forEach((wv) => {
-    wv.executeJavaScript(`
-      try {
-        if (typeof updateDimness === 'function') updateDimness('${val}');
-      } catch(e) {}
-    `);
-  });
+  if (!dimPreviewRaf) {
+    dimPreviewRaf = requestAnimationFrame(() => {
+      dimPreviewRaf = null;
+      const latestVal = pendingDimVal;
+      document.querySelectorAll("#webviews webview").forEach((wv) => {
+        wv.executeJavaScript(`
+          try {
+            if (typeof updateDimness === 'function') updateDimness('${latestVal}');
+          } catch(e) {}
+        `);
+      });
+    });
+  }
 
-  ipcRenderer.invoke("get-wallpaper-config").then(cfg => {
-    if (cfg && cfg.url) {
-      cfg.dim = val.toString();
-      ipcRenderer.invoke("save-wallpaper-config", cfg);
-    }
-  });
+  clearTimeout(dimSaveTimer);
+  dimSaveTimer = setTimeout(() => {
+    ipcRenderer.invoke("get-wallpaper-config").then(cfg => {
+      if (cfg && cfg.url) {
+        cfg.dim = val.toString();
+        ipcRenderer.invoke("save-wallpaper-config", cfg);
+      }
+    });
+  }, 300);
 }
 
 // 16 Classic Chrome Two-Tone Color Swatches

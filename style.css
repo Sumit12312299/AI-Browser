@@ -32,8 +32,8 @@ body {
   background: #0b0d13;
   border-bottom: 1px solid rgba(255, 255, 255, 0.1);
   box-shadow: 0 4px 20px rgba(0, 0, 0, 0.45);
-  overflow: hidden;
-  transition: border-color 0.3s ease;
+  transition: border-color 0.25s ease;
+  contain: layout style;
 }
 
 .top-wallpaper-ambient {
@@ -45,11 +45,13 @@ body {
   background-size: cover;
   background-position: top center;
   filter: blur(20px) brightness(0.9) saturate(1.6);
-  transform: scale(1.1);
+  transform: translate3d(0, 0, 0) scale(1.1);
+  clip-path: inset(20px);
+  will-change: transform, opacity;
   pointer-events: none;
   z-index: 1;
   display: none;
-  transition: opacity 0.3s ease;
+  transition: opacity 0.25s ease;
 }
 
 .top-wallpaper-tint {
@@ -58,9 +60,7 @@ body {
   left: 0;
   right: 0;
   bottom: 0;
-  background: linear-gradient(180deg, rgba(8, 10, 16, 0.25) 0%, rgba(10, 13, 20, 0.55) 100%);
-  backdrop-filter: blur(14px);
-  -webkit-backdrop-filter: blur(14px);
+  background: linear-gradient(180deg, rgba(8, 10, 16, 0.28) 0%, rgba(10, 13, 20, 0.58) 100%);
   pointer-events: none;
   z-index: 2;
 }
@@ -96,7 +96,7 @@ body {
   width: 32px;
   height: 32px;
   cursor: pointer;
-  transition: all 0.15s cubic-bezier(0.16, 1, 0.3, 1);
+  transition: transform 0.14s cubic-bezier(0.22, 1, 0.36, 1), background-color 0.14s ease, border-color 0.14s ease, color 0.14s ease, box-shadow 0.14s ease;
   position: relative;
 }
 
@@ -105,11 +105,11 @@ body {
   color: #ffffff;
   border-color: rgba(255, 255, 255, 0.22);
   box-shadow: 0 2px 10px rgba(0, 0, 0, 0.25);
-  transform: translateY(-1px);
+  transform: translate3d(0, -1px, 0);
 }
 
 .nav-btn:active {
-  transform: scale(0.94);
+  transform: scale3d(0.94, 0.94, 1);
 }
 
 .vtabs-toggle-btn {
@@ -171,9 +171,9 @@ body {
   border: 1px solid rgba(255, 255, 255, 0.2);
   border-radius: 24px;
   padding: 4px 6px 4px 14px;
-  transition: all 0.2s cubic-bezier(0.16, 1, 0.3, 1);
-  backdrop-filter: blur(18px) saturate(1.4);
-  -webkit-backdrop-filter: blur(18px) saturate(1.4);
+  transition: background-color 0.18s ease, border-color 0.18s ease, box-shadow 0.18s ease;
+  backdrop-filter: blur(12px) saturate(1.3);
+  -webkit-backdrop-filter: blur(12px) saturate(1.3);
   box-shadow: 0 4px 16px rgba(0, 0, 0, 0.25), inset 0 1px 0 rgba(255, 255, 255, 0.12);
 }
 
@@ -270,6 +270,8 @@ body {
   overflow-y: auto;
   overflow-x: hidden;
   scrollbar-width: none;
+  scroll-behavior: smooth;
+  contain: layout style;
   user-select: none;
 }
 
@@ -317,7 +319,7 @@ body {
   justify-content: center;
   cursor: pointer;
   position: relative;
-  transition: all 0.18s cubic-bezier(0.16, 1, 0.3, 1);
+  transition: transform 0.16s cubic-bezier(0.22, 1, 0.36, 1), background-color 0.15s ease, border-color 0.15s ease, color 0.15s ease, box-shadow 0.15s ease;
   background: transparent;
   color: #94a3b8;
   border: 1px solid transparent;
@@ -327,7 +329,7 @@ body {
 .vertical-tab:hover {
   background: rgba(255, 255, 255, 0.08);
   color: #ffffff;
-  transform: scale(1.06);
+  transform: scale3d(1.06, 1.06, 1);
 }
 
 .vertical-tab.active {
@@ -446,39 +448,46 @@ body {
   height: 100%;
   border: none;
   visibility: hidden;
+  pointer-events: none;
+  transform: translateZ(0);
   z-index: 0;
   border-radius: 12px;
 }
 
 .webviews-container webview.active-view {
   visibility: visible;
+  pointer-events: auto;
   z-index: 1;
 }
 
 /* ══════════════════════════════════════════════════════════════════
-   5. CHROME-STYLE CUSTOMIZE RIGHT SIDEBAR
+   5. CHROME-STYLE CUSTOMIZE RIGHT SIDEBAR (GPU-COMPOSITED SLIDE)
    ══════════════════════════════════════════════════════════════════ */
 .customize-sidebar {
+  position: absolute;
+  top: 0;
+  right: 0;
   width: 340px;
-  min-width: 340px;
   height: 100%;
-  background: rgba(18, 22, 32, 0.95);
+  background: rgba(18, 22, 32, 0.96);
   border-left: 1px solid rgba(255, 255, 255, 0.1);
-  backdrop-filter: blur(24px);
-  -webkit-backdrop-filter: blur(24px);
+  backdrop-filter: blur(18px);
+  -webkit-backdrop-filter: blur(18px);
   display: flex;
   flex-direction: column;
-  transition: transform 0.28s cubic-bezier(0.16, 1, 0.3, 1), margin-right 0.28s cubic-bezier(0.16, 1, 0.3, 1);
-  transform: translateX(100%);
-  margin-right: -340px;
-  position: relative;
+  transition: transform 0.24s cubic-bezier(0.22, 1, 0.36, 1), visibility 0.24s;
+  transform: translate3d(100%, 0, 0);
+  will-change: transform;
+  visibility: hidden;
+  pointer-events: none;
   z-index: 25;
   box-shadow: -8px 0 28px rgba(0, 0, 0, 0.5);
 }
 
 .customize-sidebar.open {
-  transform: translateX(0);
-  margin-right: 0;
+  transform: translate3d(0, 0, 0);
+  visibility: visible;
+  pointer-events: auto;
 }
 
 .customize-header {
@@ -756,15 +765,24 @@ body {
   background: #141722;
   border: 1px solid rgba(255, 255, 255, 0.1);
   border-radius: 10px;
-  box-shadow: 0 10px 25px rgba(0, 0, 0, 0.5);
-  display: none;
+  box-shadow: 0 12px 32px rgba(0, 0, 0, 0.55);
+  display: flex;
   flex-direction: column;
   z-index: 100;
   overflow: hidden;
+  opacity: 0;
+  visibility: hidden;
+  pointer-events: none;
+  transform: translate3d(0, -6px, 0) scale(0.97);
+  transform-origin: top right;
+  transition: opacity 0.18s ease, transform 0.2s cubic-bezier(0.22, 1, 0.36, 1), visibility 0.18s;
 }
 
 .downloads-tray.open {
-  display: flex;
+  opacity: 1;
+  visibility: visible;
+  pointer-events: auto;
+  transform: translate3d(0, 0, 0) scale(1);
 }
 
 .downloads-tray-header {
@@ -1248,18 +1266,19 @@ body {
   gap: 12px;
   font-size: 13px;
   color: #f1f5f9;
-  animation: toastSlideIn 0.2s ease-out;
+  will-change: transform, opacity;
+  animation: toastSlideIn 0.22s cubic-bezier(0.22, 1, 0.36, 1);
 }
 
 @keyframes toastSlideIn {
-  from { opacity: 0; transform: translateY(12px); }
-  to { opacity: 1; transform: translateY(0); }
+  from { opacity: 0; transform: translate3d(0, 12px, 0); }
+  to { opacity: 1; transform: translate3d(0, 0, 0); }
 }
 
 .toast.toast-fade-out {
   opacity: 0;
-  transform: translateY(8px);
-  transition: all 0.25s ease;
+  transform: translate3d(0, 8px, 0);
+  transition: opacity 0.22s ease, transform 0.22s ease;
 }
 
 .toast-actions {

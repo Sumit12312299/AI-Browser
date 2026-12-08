@@ -39,10 +39,11 @@
       bottom: -30px;
       background-size: cover;
       background-position: center center;
-      filter: blur(32px) brightness(0.6);
+      filter: blur(28px) brightness(0.6);
       z-index: -3;
       display: none;
-      transform: scale(1.08);
+      transform: translate3d(0, 0, 0) scale(1.08);
+      will-change: transform;
       pointer-events: none;
     }
 
@@ -54,6 +55,7 @@
       height: 100%;
       background-repeat: no-repeat;
       background-position: center center;
+      transform: translate3d(0, 0, 0);
       z-index: -2;
       display: none;
       pointer-events: none;
@@ -69,7 +71,7 @@
       z-index: -1;
       display: none;
       pointer-events: none;
-      transition: background 0.15s ease;
+      transition: background-color 0.12s ease;
     }
 
     .bg-grid {
@@ -151,10 +153,10 @@
       border: 1px solid rgba(255, 255, 255, 0.22);
       border-radius: 28px;
       padding: 6px 14px 6px 20px;
-      transition: all 0.25s ease;
+      transition: background-color 0.2s ease, border-color 0.2s ease, box-shadow 0.2s ease;
       box-shadow: 0 8px 32px rgba(0, 0, 0, 0.3), inset 0 1px 0 rgba(255,255,255,0.1);
-      backdrop-filter: blur(18px) saturate(1.4);
-      -webkit-backdrop-filter: blur(18px) saturate(1.4);
+      backdrop-filter: blur(14px) saturate(1.3);
+      -webkit-backdrop-filter: blur(14px) saturate(1.3);
     }
 
     .search-form:hover {
@@ -237,19 +239,18 @@
       width: 48px;
       height: 48px;
       border-radius: 50%;
-      background: rgba(22, 27, 38, 0.75);
+      background: rgba(22, 27, 38, 0.78);
       border: 1px solid rgba(255, 255, 255, 0.15);
-      backdrop-filter: blur(14px);
       display: flex;
       align-items: center;
       justify-content: center;
-      transition: all 0.2s cubic-bezier(0.16, 1, 0.3, 1);
+      transition: transform 0.18s cubic-bezier(0.22, 1, 0.36, 1), background-color 0.18s ease, border-color 0.18s ease, box-shadow 0.18s ease;
       position: relative;
       box-shadow: 0 4px 14px rgba(0, 0, 0, 0.35);
     }
 
     .shortcut-card:hover .shortcut-tile {
-      transform: translateY(-3px) scale(1.05);
+      transform: translate3d(0, -3px, 0) scale(1.05);
       background: rgba(32, 40, 56, 0.95);
       border-color: rgba(255, 255, 255, 0.35);
       box-shadow: 0 8px 20px rgba(0, 0, 0, 0.5);
@@ -1035,9 +1036,11 @@
       currentDimness = val;
       const overlay = document.getElementById('wallpaper-overlay');
       const opacity = parseInt(val) / 100;
-      overlay.style.background = `rgba(11, 13, 19, ${opacity})`;
-      document.getElementById('dimVal').innerText = `${val}%`;
-      document.getElementById('dimSlider').value = val;
+      if (overlay) overlay.style.background = `rgba(11, 13, 19, ${opacity})`;
+      const dimValEl = document.getElementById('dimVal');
+      const dimSliderEl = document.getElementById('dimSlider');
+      if (dimValEl) dimValEl.innerText = `${val}%`;
+      if (dimSliderEl) dimSliderEl.value = val;
     }
 
     function hideWallpaper() {
@@ -1096,18 +1099,29 @@
       document.getElementById('wallpaperModal').classList.remove('open');
     }
 
-    // Startup Initialization
+    // Startup Initialization (parallel IPC + instant cached wallpaper render)
     window.addEventListener('DOMContentLoaded', async () => {
-      // Load shortcuts from IPC/JSON (persists across restarts)
-      shortcutsList = await loadShortcuts();
+      const cachedWp = localStorage.getItem('wallpaper_url');
+      if (cachedWp) {
+        currentFitMode = localStorage.getItem('wallpaper_fit') || 'smart';
+        currentDimness = localStorage.getItem('wallpaper_dim') || '50';
+        renderWallpaper(cachedWp);
+      }
+
+      const [loadedShortcuts, config] = await Promise.all([
+        loadShortcuts(),
+        loadWallpaperConfig()
+      ]);
+
+      shortcutsList = loadedShortcuts;
       renderShortcuts();
 
-      // Load wallpaper from persistent JSON config (IPC) or localStorage backup
-      const config = await loadWallpaperConfig();
       if (config && config.url) {
-        currentFitMode = config.fit || 'smart';
-        currentDimness = config.dim || '50';
-        renderWallpaper(config.url);
+        if (config.url !== cachedWp || config.fit !== currentFitMode || config.dim !== currentDimness) {
+          currentFitMode = config.fit || 'smart';
+          currentDimness = config.dim || '50';
+          renderWallpaper(config.url);
+        }
       }
     });
   </script>

@@ -4,9 +4,15 @@ const fs = require("fs");
 
 // Allow file:// URLs to load local images from any drive (e.g. D:\, C:\)
 app.commandLine.appendSwitch("allow-file-access-from-files");
+// Smooth scrolling, GPU rasterization, and zero-copy compositing for 60/120fps UI & pages
+app.commandLine.appendSwitch("enable-smooth-scrolling");
+app.commandLine.appendSwitch("enable-gpu-rasterization");
+app.commandLine.appendSwitch("enable-zero-copy");
 
 let blockedAdsCount = 0;
 let adBlockerEnabled = true;
+let adUpdateTimer = null;
+const adBlockSessions = new WeakSet();
 
 // Custom download location: D:\Downloads
 function getDownloadsDirectory() {
@@ -50,21 +56,32 @@ const AD_DOMAINS = [
   "*://*.advertising.com/*"
 ];
 
+function scheduleAdBlockedBroadcast(lastUrl) {
+  if (adUpdateTimer) return;
+  adUpdateTimer = setTimeout(() => {
+    adUpdateTimer = null;
+    BrowserWindow.getAllWindows().forEach((win) => {
+      if (!win.isDestroyed()) {
+        win.webContents.send("ad-blocked-update", {
+          count: blockedAdsCount,
+          url: lastUrl
+        });
+      }
+    });
+  }, 250);
+}
+
 function setupAdBlocker(targetSession) {
   const sess = targetSession || session.defaultSession;
+  if (adBlockSessions.has(sess)) return;
+  adBlockSessions.add(sess);
+
   const filter = { urls: AD_DOMAINS };
 
   sess.webRequest.onBeforeRequest(filter, (details, callback) => {
     if (adBlockerEnabled) {
       blockedAdsCount++;
-      BrowserWindow.getAllWindows().forEach((win) => {
-        if (!win.isDestroyed()) {
-          win.webContents.send("ad-blocked-update", {
-            count: blockedAdsCount,
-            url: details.url
-          });
-        }
-      });
+      scheduleAdBlockedBroadcast(details.url);
       callback({ cancel: true });
     } else {
       callback({ cancel: false });
@@ -111,13 +128,18 @@ function attachDownloadManager(targetSession) {
       startTime: Date.now()
     });
 
+    let lastProgressSent = 0;
     item.on("updated", (e, state) => {
       if (state === "progressing") {
-        broadcast("download-progress", {
-          id: downloadId,
-          receivedBytes: item.getReceivedBytes(),
-          totalBytes: item.getTotalBytes()
-        });
+        const now = Date.now();
+        if (now - lastProgressSent >= 100) {
+          lastProgressSent = now;
+          broadcast("download-progress", {
+            id: downloadId,
+            receivedBytes: item.getReceivedBytes(),
+            totalBytes: item.getTotalBytes()
+          });
+        }
       }
     });
 
@@ -139,7 +161,7 @@ function createWindow() {
     minWidth: 900,
     minHeight: 600,
     autoHideMenuBar: true,
-    show: true,
+    show: false,
     title: "MR.SKY Browser",
     icon: path.join(__dirname, "icon.ico"),
     backgroundColor: "#0b0d13",
