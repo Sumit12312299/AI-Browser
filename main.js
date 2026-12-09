@@ -430,6 +430,103 @@ ipcMain.handle("clear-wallpaper-config", (event) => {
   }
 });
 
+// ── Google Chrome Theme Reader & Importer ───────────────────────────────
+function argbIntToHex(val) {
+  if (typeof val !== "number") return null;
+  const rgb = (val >>> 0) & 0xffffff;
+  return "#" + rgb.toString(16).padStart(6, "0");
+}
+
+function findChromeThemeInfo() {
+  const localAppData = process.env.LOCALAPPDATA;
+  if (!localAppData) return { available: false };
+
+  const userDataDir = path.join(localAppData, "Google", "Chrome", "User Data");
+  if (!fs.existsSync(userDataDir)) return { available: false };
+
+  const profiles = ["Default", "Profile 1", "Profile 2", "Profile 3"];
+  for (const prof of profiles) {
+    const profDir = path.join(userDataDir, prof);
+    if (!fs.existsSync(profDir)) continue;
+
+    const bgFile = path.join(profDir, "background.jpg");
+    const prefFile = path.join(profDir, "Preferences");
+    const hasLocalBg = fs.existsSync(bgFile);
+    let remoteUrl = null;
+    let title = hasLocalBg ? "Chrome Active Theme" : null;
+    let subtitle = hasLocalBg ? "Imported from Google Chrome" : "";
+    let accentColor = null;
+
+    if (fs.existsSync(prefFile)) {
+      try {
+        const prefs = JSON.parse(fs.readFileSync(prefFile, "utf8"));
+        const bgDict = prefs?.ntp?.custom_background_dict2;
+        if (bgDict) {
+          if (bgDict.background_url) remoteUrl = bgDict.background_url;
+          if (!hasLocalBg && bgDict.attribution_line_1) {
+            title = bgDict.attribution_line_1;
+            subtitle = bgDict.attribution_line_2 || "Google Chrome Theme";
+          }
+        }
+        const userColor = prefs?.browser?.theme?.user_color2;
+        if (typeof userColor === "number") {
+          accentColor = argbIntToHex(userColor);
+        } else if (bgDict && typeof bgDict.background_main_color === "number") {
+          accentColor = argbIntToHex(bgDict.background_main_color);
+        }
+      } catch {}
+    }
+
+    if (hasLocalBg || remoteUrl) {
+      return {
+        available: true,
+        profile: prof,
+        bgFilePath: hasLocalBg ? bgFile : null,
+        previewUrl: hasLocalBg ? "file:///" + bgFile.replace(/\\/g, "/") : remoteUrl,
+        remoteUrl,
+        title: title || "Google Chrome Theme",
+        subtitle,
+        accentColor
+      };
+    }
+  }
+
+  return { available: false };
+}
+
+ipcMain.handle("get-chrome-theme", () => {
+  try {
+    return findChromeThemeInfo();
+  } catch (err) {
+    return { available: false, error: err.message };
+  }
+});
+
+ipcMain.handle("import-chrome-theme", () => {
+  try {
+    const info = findChromeThemeInfo();
+    if (!info.available) {
+      return { success: false, error: "No Google Chrome theme found on this PC" };
+    }
+
+    let finalUrl = info.remoteUrl;
+    if (info.bgFilePath && fs.existsSync(info.bgFilePath)) {
+      const destPath = path.join(app.getPath("userData"), "chrome-imported-wallpaper.jpg");
+      fs.copyFileSync(info.bgFilePath, destPath);
+      finalUrl = "file:///" + destPath.replace(/\\/g, "/");
+    }
+
+    return {
+      success: true,
+      url: finalUrl,
+      accentColor: info.accentColor,
+      title: info.title
+    };
+  } catch (err) {
+    return { success: false, error: err.message };
+  }
+});
+
 app.on("window-all-closed", () => {
   if (process.platform !== "darwin") {
     app.quit();

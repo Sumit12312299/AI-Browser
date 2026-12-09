@@ -863,6 +863,46 @@ function triggerWallpaperUpload() {
   document.getElementById("sidebarWallpaperInput")?.click();
 }
 
+function applyWallpaperAcrossBrowser(wallpaperUrl, options = {}) {
+  const fit = options.fit || currentSidebarFit || "cover";
+  const dim = options.dim !== undefined ? String(options.dim) : String(currentSidebarDim || 35);
+
+  currentSidebarFit = fit;
+  currentSidebarDim = parseInt(dim);
+
+  document.querySelectorAll(".fit-pill").forEach(p => p.classList.remove("active"));
+  document.getElementById("sidebar-fit-" + fit)?.classList.add("active");
+  const sliderEl = document.getElementById("sidebarDimSlider");
+  const textEl = document.getElementById("sidebarDimText");
+  if (sliderEl) sliderEl.value = dim;
+  if (textEl) textEl.innerText = `${dim}%`;
+
+  applyWallpaperTheme(wallpaperUrl);
+  if (options.accentColor) {
+    applyThemePalette(options.accentColor);
+  }
+
+  ipcRenderer.invoke("save-wallpaper-config", {
+    url: wallpaperUrl,
+    fit,
+    dim
+  });
+
+  const safeUrl = wallpaperUrl.replace(/'/g, "\\'");
+  document.querySelectorAll("#webviews webview").forEach((wv) => {
+    wv.executeJavaScript(`
+      try {
+        localStorage.setItem('wallpaper_url', '${safeUrl}');
+        localStorage.setItem('wallpaper_fit', '${fit}');
+        localStorage.setItem('wallpaper_dim', '${dim}');
+        if (typeof setFitMode === 'function') currentFitMode = '${fit}';
+        if (typeof updateDimness === 'function') currentDimness = '${dim}';
+        if (typeof renderWallpaper === 'function') renderWallpaper('${safeUrl}');
+      } catch(e) {}
+    `);
+  });
+}
+
 function handleSidebarWallpaperFile(event) {
   const file = event.target.files[0];
   if (!file) return;
@@ -874,23 +914,9 @@ function handleSidebarWallpaperFile(event) {
     fileUrl = URL.createObjectURL(file);
   }
 
-  applyWallpaperTheme(fileUrl);
-  ipcRenderer.invoke("save-wallpaper-config", {
-    url: fileUrl,
-    fit: currentSidebarFit,
-    dim: currentSidebarDim.toString()
-  });
-
-  // Sync to all webviews so homepage updates in real time
-  document.querySelectorAll("#webviews webview").forEach((wv) => {
-    wv.executeJavaScript(`
-      try {
-        localStorage.setItem('wallpaper_url', '${fileUrl}');
-        if (typeof renderWallpaper === 'function') renderWallpaper('${fileUrl}');
-      } catch(e) {}
-    `);
-  });
-
+  localStorage.removeItem("active_chrome_preset");
+  document.querySelectorAll(".chrome-theme-tile").forEach(el => el.classList.remove("active"));
+  applyWallpaperAcrossBrowser(fileUrl);
   showToast("Wallpaper updated successfully", "success");
 }
 
@@ -944,6 +970,98 @@ function handleSidebarDimChange(val) {
       }
     });
   }, 300);
+}
+
+// Curated Google Chrome Style Themes (Offline-Ready 1080p + Accent Colors)
+const CHROME_THEME_PRESETS = [
+  { id: "material-waves",  name: "Material Waves",  file: "assets/themes/chrome-material-waves.jpg",  accent: "#3b82f6" },
+  { id: "geometric-prism", name: "Geometric Prism", file: "assets/themes/chrome-geometric-prism.jpg", accent: "#7c3aed" },
+  { id: "midnight-aurora", name: "Midnight Aurora", file: "assets/themes/chrome-midnight-aurora.jpg", accent: "#10b981" },
+  { id: "rose-nebula",     name: "Rose Nebula",     file: "assets/themes/chrome-rose-nebula.jpg",     accent: "#ec4899" },
+  { id: "sunset-horizon",  name: "Sunset Horizon",  file: "assets/themes/chrome-sunset-horizon.jpg",  accent: "#f97316" },
+  { id: "ocean-slate",     name: "Ocean Slate",     file: "assets/themes/chrome-ocean-slate.jpg",     accent: "#64748b" },
+  { id: "emerald-flora",   name: "Emerald Flora",   file: "assets/themes/chrome-emerald-flora.jpg",   accent: "#059669" },
+  { id: "cyber-neon",      name: "Cyber Neon",      file: "assets/themes/chrome-cyber-neon.jpg",      accent: "#a855f7" }
+];
+
+function getThemeAssetUrl(relPath) {
+  return "file:///" + path.join(__dirname, relPath).replace(/\\/g, "/");
+}
+
+function initChromeThemesGallery() {
+  const grid = document.getElementById("chromeThemesGrid");
+  if (!grid) return;
+  grid.innerHTML = "";
+
+  const activePresetId = localStorage.getItem("active_chrome_preset") || "";
+
+  CHROME_THEME_PRESETS.forEach((theme) => {
+    const tile = document.createElement("div");
+    tile.className = "chrome-theme-tile" + (activePresetId === theme.id ? " active" : "");
+    tile.dataset.themeId = theme.id;
+    tile.title = `Apply ${theme.name} theme`;
+
+    const thumbUrl = getThemeAssetUrl(theme.file);
+    tile.innerHTML = `
+      <img class="chrome-theme-thumb" src="${thumbUrl}" alt="${theme.name}" loading="lazy" />
+      <span class="chrome-theme-dot" style="background: ${theme.accent};"></span>
+      <div class="chrome-theme-label">${theme.name}</div>
+    `;
+
+    tile.onclick = () => applyChromeThemePreset(theme);
+    grid.appendChild(tile);
+  });
+}
+
+function applyChromeThemePreset(theme) {
+  const fullUrl = getThemeAssetUrl(theme.file);
+  localStorage.setItem("active_chrome_preset", theme.id);
+  document.querySelectorAll(".chrome-theme-tile").forEach((el) => {
+    el.classList.toggle("active", el.dataset.themeId === theme.id);
+  });
+
+  applyWallpaperAcrossBrowser(fullUrl, {
+    accentColor: theme.accent,
+    fit: "cover",
+    dim: "35"
+  });
+  showToast(`Applied Chrome Theme: ${theme.name}`, "success");
+}
+
+async function loadDetectedChromeTheme() {
+  try {
+    const info = await ipcRenderer.invoke("get-chrome-theme");
+    const card = document.getElementById("chromeThemeImportCard");
+    if (!card || !info || !info.available) return;
+
+    const previewImg = document.getElementById("chromePreviewImg");
+    const subEl = document.getElementById("chromeImportSub");
+    if (previewImg && info.previewUrl) previewImg.src = info.previewUrl;
+    if (subEl) subEl.innerText = info.title || "Active Google Chrome theme";
+    card.style.display = "block";
+  } catch (e) {}
+}
+
+async function importGoogleChromeTheme() {
+  try {
+    const res = await ipcRenderer.invoke("import-chrome-theme");
+    if (!res || !res.success || !res.url) {
+      showToast(res?.error || "Could not import Chrome theme", "error");
+      return;
+    }
+
+    localStorage.removeItem("active_chrome_preset");
+    document.querySelectorAll(".chrome-theme-tile").forEach(el => el.classList.remove("active"));
+
+    applyWallpaperAcrossBrowser(res.url, {
+      accentColor: res.accentColor || undefined,
+      fit: "cover",
+      dim: "35"
+    });
+    showToast(`Imported Google Chrome theme: ${res.title || "Active Theme"}`, "success");
+  } catch (err) {
+    showToast("Failed to import Chrome theme", "error");
+  }
 }
 
 // 16 Classic Chrome Two-Tone Color Swatches
@@ -1010,6 +1128,8 @@ function resetToDefaultTheme() {
     ipcRenderer.invoke("clear-wallpaper-config");
     localStorage.removeItem("wallpaper_url");
     localStorage.removeItem("theme_custom_accent");
+    localStorage.removeItem("active_chrome_preset");
+    document.querySelectorAll(".chrome-theme-tile").forEach(el => el.classList.remove("active"));
     applyWallpaperTheme(null);
     document.querySelectorAll("#webviews webview").forEach(wv => {
       wv.executeJavaScript(`
@@ -1043,7 +1163,9 @@ window.addEventListener("DOMContentLoaded", () => {
     applyThemePalette(customAccent);
   }
 
-  // Initialize Chrome color swatches
+  // Initialize Chrome Themes gallery, Chrome local theme detector & color swatches
+  initChromeThemesGallery();
+  loadDetectedChromeTheme();
   initColorPalettes();
 
   urlInput.addEventListener("keydown", (e) => {

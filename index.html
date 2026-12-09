@@ -176,10 +176,41 @@
       </div>
 
       <div class="customize-content">
+        <!-- Google Chrome Active Theme Import Card (auto-detected if Chrome is installed) -->
+        <div class="customize-card chrome-import-card" id="chromeThemeImportCard" style="display: none;">
+          <div class="chrome-import-top">
+            <div class="chrome-logo-badge">
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="none">
+                <circle cx="12" cy="12" r="10" stroke="#60a5fa" stroke-width="2"></circle>
+                <circle cx="12" cy="12" r="4" fill="#3b82f6"></circle>
+              </svg>
+              <div>
+                <div class="customize-section-title" style="margin-bottom:0;">Google Chrome Theme</div>
+                <div class="chrome-import-sub" id="chromeImportSub">Detected on this PC</div>
+              </div>
+            </div>
+          </div>
+          <div class="chrome-preview-wrap" id="chromePreviewWrap" onclick="importGoogleChromeTheme()" title="Click to apply your Google Chrome theme">
+            <img id="chromePreviewImg" class="chrome-preview-img" src="" alt="Chrome Theme Preview" />
+            <div class="chrome-preview-overlay">
+              <span class="chrome-preview-btn">Use Chrome Theme</span>
+            </div>
+          </div>
+        </div>
+
+        <!-- Google Chrome Curated Theme Gallery -->
+        <div class="customize-card">
+          <div class="customize-section-title">Chrome Themes</div>
+          <div class="customize-section-desc">Built-in Google Chrome style wallpaper &amp; color themes</div>
+          <div class="chrome-themes-grid" id="chromeThemesGrid">
+            <!-- Populated dynamically from CHROME_THEME_PRESETS -->
+          </div>
+        </div>
+
         <!-- Appearance Card -->
         <div class="customize-card">
-          <div class="customize-section-title">Appearance</div>
-          <div class="customize-section-desc">Your uploaded image &bull; Current theme you have installed</div>
+          <div class="customize-section-title">Custom Wallpaper</div>
+          <div class="customize-section-desc">Upload your own 1K–5K image or fine-tune display fit</div>
 
           <button class="change-theme-big-btn" onclick="triggerWallpaperUpload()">
             <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
