@@ -1411,6 +1411,13 @@ body {
   z-index: 1;
 }
 
+#webviews webview.pip-keepalive:not(.active-view) {
+  visibility: visible;
+  opacity: 0.001;
+  pointer-events: none;
+  z-index: 0;
+}
+
 /* ══════════════════════════════════════════════════════════════════
    6. AI COPILOT SIDEBAR
    ══════════════════════════════════════════════════════════════════ */

@@ -163,6 +163,31 @@ function refreshPipUI(hasVideoOverride) {
   document.querySelectorAll(".vertical-tab").forEach((btn) => {
     btn.classList.toggle("in-pip", btn.id === `btn-${pipTabId}`);
   });
+
+  document.querySelectorAll("#webviews webview").forEach((wv) => {
+    wv.classList.toggle("pip-keepalive", wv.id === pipTabId);
+  });
+}
+
+function setupPipSync() {
+  ipcRenderer.on("pip-closed", () => {
+    pipTabId = null;
+    refreshPipUI();
+    inspectTabVideoState(activeTabId);
+  });
+
+  ipcRenderer.on("pip-back-to-tab", (event, { webContentsId } = {}) => {
+    if (pipTabId && document.getElementById(pipTabId)) {
+      switchTab(pipTabId);
+      return;
+    }
+    if (webContentsId) {
+      const targetWv = Array.from(document.querySelectorAll("#webviews webview")).find(
+        (wv) => typeof wv.getWebContentsId === "function" && wv.getWebContentsId() === webContentsId
+      );
+      if (targetWv) switchTab(targetWv.id);
+    }
+  });
 }
 
 function inspectTabVideoState(tabId) {
@@ -178,7 +203,7 @@ function inspectTabVideoState(tabId) {
       if (tabId === activeTabId) {
         refreshPipUI(Boolean(res && res.hasVideo));
       }
-    } catch {}
+    } catch { }
   }, 80);
 }
 
@@ -210,7 +235,7 @@ async function togglePictureInPicture() {
             return;
           }
         }
-      } catch {}
+      } catch { }
     }
 
     if (pipWv && typeof pipWv.getWebContentsId === "function") {
@@ -369,7 +394,7 @@ function renderDownloadsListNow() {
 
   list.innerHTML = downloads.map(item => {
     const pct = item.totalBytes > 0 ? Math.round((item.receivedBytes / item.totalBytes) * 100) : 0;
-    const sizeStr = item.totalBytes > 0 
+    const sizeStr = item.totalBytes > 0
       ? `${formatBytes(item.receivedBytes)} / ${formatBytes(item.totalBytes)}`
       : formatBytes(item.receivedBytes);
 
@@ -542,7 +567,7 @@ function createTab(startURL = getHomepagePath()) {
       try {
         const domain = new URL(e.url).hostname;
         iconSpan.innerHTML = `<img src="https://www.google.com/s2/favicons?domain=${domain}&sz=64" class="vtab-fav-img" onerror="this.remove()" />`;
-      } catch(err) {}
+      } catch (err) { }
     } else {
       iconSpan.innerHTML = `<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"></path><polyline points="14 2 14 8 20 8"></polyline><circle cx="8.5" cy="15" r="0.75" fill="currentColor"></circle><circle cx="12" cy="15" r="0.75" fill="currentColor"></circle><circle cx="15.5" cy="15" r="0.75" fill="currentColor"></circle></svg>`;
     }
@@ -566,7 +591,7 @@ function createTab(startURL = getHomepagePath()) {
       if (url && url.replace(/\\/g, "/") !== lastAppliedWallpaperUrl) {
         applyWallpaperTheme(url);
       }
-    } catch(e) {}
+    } catch (e) { }
   });
 
   webview.addEventListener("console-message", (e) => {
@@ -582,9 +607,19 @@ function createTab(startURL = getHomepagePath()) {
     if (e.message === "MRSKY_PIP_STATE:LEAVE") {
       if (pipTabId === tabId) {
         pipTabId = null;
+        if (typeof webview.getWebContentsId === "function") {
+          ipcRenderer.invoke("toggle-pip", { webContentsId: webview.getWebContentsId(), action: "exit" }).catch(() => {});
+        }
         refreshPipUI();
         inspectTabVideoState(activeTabId);
       }
+      return;
+    }
+    if (e.message && e.message.startsWith("MRSKY_PIP_SIG:")) {
+      try {
+        const sig = JSON.parse(e.message.slice("MRSKY_PIP_SIG:".length));
+        ipcRenderer.send("pip-signal-from-tab", sig);
+      } catch { }
       return;
     }
     if (e.message && e.message.startsWith("MRSKY_WALLPAPER:")) {
@@ -688,6 +723,9 @@ function closeTab(tabId) {
   tabsPlayingMedia.delete(tabId);
   if (pipTabId === tabId) {
     pipTabId = null;
+    if (typeof webview.getWebContentsId === "function") {
+      ipcRenderer.invoke("toggle-pip", { webContentsId: webview.getWebContentsId(), action: "exit" }).catch(() => {});
+    }
   }
   tabBtn.remove();
   webview.remove();
@@ -767,7 +805,7 @@ function setupWallpaperSync() {
     if (config && config.url) {
       applyWallpaperTheme(config.url);
     }
-  }).catch(() => {});
+  }).catch(() => { });
 }
 
 function applyWallpaperTheme(imageUrl) {
@@ -822,10 +860,10 @@ function applyWallpaperTheme(imageUrl) {
       const data = ctx.getImageData(0, 0, 40, 40).data;
       let r = 0, g = 0, b = 0, count = 0;
       for (let i = 0; i < data.length; i += 4) {
-        if (data[i] + data[i+1] + data[i+2] > 20) {
+        if (data[i] + data[i + 1] + data[i + 2] > 20) {
           r += data[i];
-          g += data[i+1];
-          b += data[i+2];
+          g += data[i + 1];
+          b += data[i + 2];
           count++;
         }
       }
@@ -990,18 +1028,18 @@ function handleSidebarDimChange(val) {
 
 // Complete Google Chrome Theme Collections (100% Offline-Ready)
 const CHROME_SOLID_COLORS = [
-  { id: "solid-lavender",   name: "Soft Lavender",   color: "#b39ddb", accent: "#a855f7" },
-  { id: "solid-obsidian",   name: "Midnight Slate",  color: "#141824", accent: "#3b82f6" },
-  { id: "solid-indigo",     name: "Deep Indigo",     color: "#312e81", accent: "#6366f1" },
-  { id: "solid-ocean",      name: "Ocean Navy",      color: "#1e3a5f", accent: "#0ea5e9" },
-  { id: "solid-sage",       name: "Forest Sage",     color: "#2d5a4c", accent: "#10b981" },
+  { id: "solid-lavender", name: "Soft Lavender", color: "#b39ddb", accent: "#a855f7" },
+  { id: "solid-obsidian", name: "Midnight Slate", color: "#141824", accent: "#3b82f6" },
+  { id: "solid-indigo", name: "Deep Indigo", color: "#312e81", accent: "#6366f1" },
+  { id: "solid-ocean", name: "Ocean Navy", color: "#1e3a5f", accent: "#0ea5e9" },
+  { id: "solid-sage", name: "Forest Sage", color: "#2d5a4c", accent: "#10b981" },
   { id: "solid-terracotta", name: "Warm Terracotta", color: "#9a3412", accent: "#f97316" },
-  { id: "solid-plum",       name: "Royal Plum",      color: "#581c87", accent: "#c084fc" },
-  { id: "solid-graphite",   name: "Dark Graphite",   color: "#262933", accent: "#94a3b8" },
-  { id: "solid-crimson",    name: "Crimson Velvet",  color: "#7f1d1d", accent: "#ef4444" },
-  { id: "solid-teal",       name: "Teal Lagoon",     color: "#115e59", accent: "#14b8a6" },
-  { id: "solid-espresso",   name: "Espresso Bronze", color: "#451a03", accent: "#f59e0b" },
-  { id: "solid-steel",      name: "Steel Blue",      color: "#334155", accent: "#60a5fa" }
+  { id: "solid-plum", name: "Royal Plum", color: "#581c87", accent: "#c084fc" },
+  { id: "solid-graphite", name: "Dark Graphite", color: "#262933", accent: "#94a3b8" },
+  { id: "solid-crimson", name: "Crimson Velvet", color: "#7f1d1d", accent: "#ef4444" },
+  { id: "solid-teal", name: "Teal Lagoon", color: "#115e59", accent: "#14b8a6" },
+  { id: "solid-espresso", name: "Espresso Bronze", color: "#451a03", accent: "#f59e0b" },
+  { id: "solid-steel", name: "Steel Blue", color: "#334155", accent: "#60a5fa" }
 ];
 
 const CHROME_FEATURED_COLLECTIONS = [
@@ -1021,8 +1059,8 @@ const CHROME_FEATURED_COLLECTIONS = [
     subtitle: "Vibrant illustrated artist backdrops",
     items: [
       { id: "rising-coastal-sunset", name: "Coastal Sunset", file: "assets/themes/collections/rising-coastal-sunset.jpg", accent: "#ec4899" },
-      { id: "rising-pastel-waves",   name: "Pastel Dusk",    file: "assets/themes/collections/rising-pastel-waves.jpg",   accent: "#f97316" },
-      { id: "rising-horizon-glow",   name: "Amber Horizon",  file: "assets/themes/chrome-sunset-horizon.jpg",             accent: "#f59e0b" }
+      { id: "rising-pastel-waves", name: "Pastel Dusk", file: "assets/themes/collections/rising-pastel-waves.jpg", accent: "#f97316" },
+      { id: "rising-horizon-glow", name: "Amber Horizon", file: "assets/themes/chrome-sunset-horizon.jpg", accent: "#f59e0b" }
     ]
   }
 ];
@@ -1035,7 +1073,7 @@ const CHROME_COLLECTIONS = [
     subtitle: "Celestial silk ribbons & twilight horizons",
     items: [
       { id: "asian-celestial-silk", name: "Celestial Silk", file: "assets/themes/collections/asian-celestial-silk.jpg", accent: "#a855f7" },
-      { id: "asian-sakura-moon",    name: "Sakura Moon",    file: "assets/themes/collections/asian-sakura-moon.jpg",    accent: "#ec4899" }
+      { id: "asian-sakura-moon", name: "Sakura Moon", file: "assets/themes/collections/asian-sakura-moon.jpg", accent: "#ec4899" }
     ]
   },
   {
@@ -1044,8 +1082,8 @@ const CHROME_COLLECTIONS = [
     cover: "assets/themes/collections/native-totem-crest.jpg",
     subtitle: "Heritage formline crests & geometric weaves",
     items: [
-      { id: "native-totem-crest",  name: "Formline Crest", file: "assets/themes/collections/native-totem-crest.jpg",  accent: "#dc2626" },
-      { id: "native-canyon-weave", name: "Canyon Weave",   file: "assets/themes/collections/native-canyon-weave.jpg", accent: "#14b8a6" }
+      { id: "native-totem-crest", name: "Formline Crest", file: "assets/themes/collections/native-totem-crest.jpg", accent: "#dc2626" },
+      { id: "native-canyon-weave", name: "Canyon Weave", file: "assets/themes/collections/native-canyon-weave.jpg", accent: "#14b8a6" }
     ]
   },
   {
@@ -1054,8 +1092,8 @@ const CHROME_COLLECTIONS = [
     cover: "assets/themes/collections/lgbtq-warm-prism.jpg",
     subtitle: "Warm pastel silhouettes & luminous spectrums",
     items: [
-      { id: "lgbtq-warm-prism",   name: "Starlight Coral", file: "assets/themes/collections/lgbtq-warm-prism.jpg",   accent: "#fb7185" },
-      { id: "lgbtq-aurora-pride", name: "Prism Aurora",    file: "assets/themes/collections/lgbtq-aurora-pride.jpg", accent: "#c084fc" }
+      { id: "lgbtq-warm-prism", name: "Starlight Coral", file: "assets/themes/collections/lgbtq-warm-prism.jpg", accent: "#fb7185" },
+      { id: "lgbtq-aurora-pride", name: "Prism Aurora", file: "assets/themes/collections/lgbtq-aurora-pride.jpg", accent: "#c084fc" }
     ]
   },
   {
@@ -1064,7 +1102,7 @@ const CHROME_COLLECTIONS = [
     cover: "assets/themes/collections/latino-marigold-folk.jpg",
     subtitle: "Marigold folk blooms & terracotta sunshine",
     items: [
-      { id: "latino-marigold-folk",  name: "Marigold Folk",  file: "assets/themes/collections/latino-marigold-folk.jpg",  accent: "#eab308" },
+      { id: "latino-marigold-folk", name: "Marigold Folk", file: "assets/themes/collections/latino-marigold-folk.jpg", accent: "#eab308" },
       { id: "latino-terracotta-sun", name: "Terracotta Sun", file: "assets/themes/collections/latino-terracotta-sun.jpg", accent: "#ea580c" }
     ]
   },
@@ -1075,7 +1113,7 @@ const CHROME_COLLECTIONS = [
     subtitle: "Expressive botanicals & Afrofuturist gold",
     items: [
       { id: "black-botanical-pop", name: "Botanical Pop", file: "assets/themes/collections/black-botanical-pop.jpg", accent: "#10b981" },
-      { id: "black-afro-cosmos",   name: "Royal Cosmos",  file: "assets/themes/collections/black-afro-cosmos.jpg",   accent: "#f59e0b" }
+      { id: "black-afro-cosmos", name: "Royal Cosmos", file: "assets/themes/collections/black-afro-cosmos.jpg", accent: "#f59e0b" }
     ]
   },
   {
@@ -1084,10 +1122,10 @@ const CHROME_COLLECTIONS = [
     cover: "assets/themes/collections/landscapes-desert-arch.jpg",
     subtitle: "Sandstone arches, alpine lakes & auroras",
     items: [
-      { id: "landscapes-desert-arch",   name: "Desert Arch",     file: "assets/themes/collections/landscapes-desert-arch.jpg",   accent: "#ea580c" },
-      { id: "landscapes-alpine-fjord",  name: "Alpine Mirror",   file: "assets/themes/collections/landscapes-alpine-fjord.jpg",  accent: "#38bdf8" },
-      { id: "landscapes-aurora",        name: "Midnight Aurora", file: "assets/themes/chrome-midnight-aurora.jpg",                accent: "#10b981" },
-      { id: "landscapes-sunset",        name: "Sunset Horizon",  file: "assets/themes/chrome-sunset-horizon.jpg",                 accent: "#f97316" }
+      { id: "landscapes-desert-arch", name: "Desert Arch", file: "assets/themes/collections/landscapes-desert-arch.jpg", accent: "#ea580c" },
+      { id: "landscapes-alpine-fjord", name: "Alpine Mirror", file: "assets/themes/collections/landscapes-alpine-fjord.jpg", accent: "#38bdf8" },
+      { id: "landscapes-aurora", name: "Midnight Aurora", file: "assets/themes/chrome-midnight-aurora.jpg", accent: "#10b981" },
+      { id: "landscapes-sunset", name: "Sunset Horizon", file: "assets/themes/chrome-sunset-horizon.jpg", accent: "#f97316" }
     ]
   },
   {
@@ -1096,9 +1134,9 @@ const CHROME_COLLECTIONS = [
     cover: "assets/themes/collections/textures-cyan-lattice.jpg",
     subtitle: "Architectural glass, carbon & slate surfaces",
     items: [
-      { id: "textures-cyan-lattice",   name: "Glass Lattice",   file: "assets/themes/collections/textures-cyan-lattice.jpg",   accent: "#06b6d4" },
-      { id: "textures-obsidian-weave", name: "Obsidian Weave",  file: "assets/themes/collections/textures-obsidian-weave.jpg", accent: "#64748b" },
-      { id: "textures-ocean-slate",    name: "Ocean Slate",     file: "assets/themes/chrome-ocean-slate.jpg",                  accent: "#475569" }
+      { id: "textures-cyan-lattice", name: "Glass Lattice", file: "assets/themes/collections/textures-cyan-lattice.jpg", accent: "#06b6d4" },
+      { id: "textures-obsidian-weave", name: "Obsidian Weave", file: "assets/themes/collections/textures-obsidian-weave.jpg", accent: "#64748b" },
+      { id: "textures-ocean-slate", name: "Ocean Slate", file: "assets/themes/chrome-ocean-slate.jpg", accent: "#475569" }
     ]
   },
   {
@@ -1108,8 +1146,8 @@ const CHROME_COLLECTIONS = [
     subtitle: "Organic macro textures & natural glow",
     items: [
       { id: "life-amber-honeycomb", name: "Golden Honeycomb", file: "assets/themes/collections/life-amber-honeycomb.jpg", accent: "#f59e0b" },
-      { id: "life-biolume-reef",    name: "Biolume Reef",     file: "assets/themes/collections/life-biolume-reef.jpg",    accent: "#2dd4bf" },
-      { id: "life-emerald-flora",   name: "Emerald Flora",    file: "assets/themes/chrome-emerald-flora.jpg",             accent: "#059669" }
+      { id: "life-biolume-reef", name: "Biolume Reef", file: "assets/themes/collections/life-biolume-reef.jpg", accent: "#2dd4bf" },
+      { id: "life-emerald-flora", name: "Emerald Flora", file: "assets/themes/chrome-emerald-flora.jpg", accent: "#059669" }
     ]
   },
   {
@@ -1119,8 +1157,8 @@ const CHROME_COLLECTIONS = [
     subtitle: "Orbital horizons & planetary vistas",
     items: [
       { id: "earth-orbital-sunrise", name: "Orbital Sunrise", file: "assets/themes/collections/earth-orbital-sunrise.jpg", accent: "#f97316" },
-      { id: "earth-blue-marble",     name: "Blue Horizon",    file: "assets/themes/collections/earth-blue-marble.jpg",     accent: "#38bdf8" },
-      { id: "earth-polar-aurora",    name: "Polar Lights",    file: "assets/themes/chrome-midnight-aurora.jpg",            accent: "#10b981" }
+      { id: "earth-blue-marble", name: "Blue Horizon", file: "assets/themes/collections/earth-blue-marble.jpg", accent: "#38bdf8" },
+      { id: "earth-polar-aurora", name: "Polar Lights", file: "assets/themes/chrome-midnight-aurora.jpg", accent: "#10b981" }
     ]
   },
   {
@@ -1129,10 +1167,10 @@ const CHROME_COLLECTIONS = [
     cover: "assets/themes/collections/art-amber-cobalt.jpg",
     subtitle: "Painterly abstracts & expressive gradients",
     items: [
-      { id: "art-amber-cobalt",   name: "Amber & Cobalt",  file: "assets/themes/collections/art-amber-cobalt.jpg",  accent: "#f59e0b" },
-      { id: "art-kinetic-ink",    name: "Kinetic Ink",     file: "assets/themes/collections/art-kinetic-ink.jpg",   accent: "#ec4899" },
-      { id: "art-rose-nebula",    name: "Rose Nebula",     file: "assets/themes/chrome-rose-nebula.jpg",            accent: "#ec4899" },
-      { id: "art-material-waves", name: "Material Waves",  file: "assets/themes/chrome-material-waves.jpg",         accent: "#3b82f6" }
+      { id: "art-amber-cobalt", name: "Amber & Cobalt", file: "assets/themes/collections/art-amber-cobalt.jpg", accent: "#f59e0b" },
+      { id: "art-kinetic-ink", name: "Kinetic Ink", file: "assets/themes/collections/art-kinetic-ink.jpg", accent: "#ec4899" },
+      { id: "art-rose-nebula", name: "Rose Nebula", file: "assets/themes/chrome-rose-nebula.jpg", accent: "#ec4899" },
+      { id: "art-material-waves", name: "Material Waves", file: "assets/themes/chrome-material-waves.jpg", accent: "#3b82f6" }
     ]
   },
   {
@@ -1142,8 +1180,8 @@ const CHROME_COLLECTIONS = [
     subtitle: "Twilight skylines & neon avenues",
     items: [
       { id: "cityscapes-twilight-bokeh", name: "Twilight Bokeh", file: "assets/themes/collections/cityscapes-twilight-bokeh.jpg", accent: "#f59e0b" },
-      { id: "cityscapes-neon-avenue",    name: "Neon Avenue",    file: "assets/themes/collections/cityscapes-neon-avenue.jpg",    accent: "#38bdf8" },
-      { id: "cityscapes-cyber-neon",     name: "Cyber Neon",     file: "assets/themes/chrome-cyber-neon.jpg",                     accent: "#a855f7" }
+      { id: "cityscapes-neon-avenue", name: "Neon Avenue", file: "assets/themes/collections/cityscapes-neon-avenue.jpg", accent: "#38bdf8" },
+      { id: "cityscapes-cyber-neon", name: "Cyber Neon", file: "assets/themes/chrome-cyber-neon.jpg", accent: "#a855f7" }
     ]
   },
   {
@@ -1152,9 +1190,9 @@ const CHROME_COLLECTIONS = [
     cover: "assets/themes/collections/geometric-mint-facets.jpg",
     subtitle: "Low-poly facets & architectural shards",
     items: [
-      { id: "geometric-mint-facets",   name: "Sage Facets",     file: "assets/themes/collections/geometric-mint-facets.jpg",   accent: "#10b981" },
-      { id: "geometric-cobalt-shards", name: "Cobalt Shards",   file: "assets/themes/collections/geometric-cobalt-shards.jpg", accent: "#6366f1" },
-      { id: "geometric-prism",         name: "Geometric Prism", file: "assets/themes/chrome-geometric-prism.jpg",              accent: "#7c3aed" }
+      { id: "geometric-mint-facets", name: "Sage Facets", file: "assets/themes/collections/geometric-mint-facets.jpg", accent: "#10b981" },
+      { id: "geometric-cobalt-shards", name: "Cobalt Shards", file: "assets/themes/collections/geometric-cobalt-shards.jpg", accent: "#6366f1" },
+      { id: "geometric-prism", name: "Geometric Prism", file: "assets/themes/chrome-geometric-prism.jpg", accent: "#7c3aed" }
     ]
   }
 ];
@@ -1340,7 +1378,7 @@ async function loadDetectedChromeTheme() {
     if (previewImg && info.previewUrl) previewImg.src = info.previewUrl;
     if (subEl) subEl.innerText = info.title || "Active Google Chrome theme";
     card.style.display = "block";
-  } catch (e) {}
+  } catch (e) { }
 }
 
 async function importGoogleChromeTheme() {
@@ -1367,22 +1405,22 @@ async function importGoogleChromeTheme() {
 
 // 16 Classic Chrome Two-Tone Color Swatches
 const CHROME_PALETTES = [
-  { name: "Default Blue",   color1: "#2563eb", color2: "#93c5fd" },
-  { name: "Ocean Cyan",     color1: "#0284c7", color2: "#7dd3fc" },
-  { name: "Teal Aqua",      color1: "#0d9488", color2: "#5eead4" },
-  { name: "Emerald Green",  color1: "#059669", color2: "#6ee7b7" },
-  { name: "Forest Green",   color1: "#16a34a", color2: "#86efac" },
-  { name: "Sunny Gold",     color1: "#d97706", color2: "#fde047" },
-  { name: "Amber Bronze",   color1: "#b45309", color2: "#fcd34d" },
-  { name: "Sunset Orange",  color1: "#ea580c", color2: "#fdba74" },
-  { name: "Crimson Red",    color1: "#dc2626", color2: "#fca5a5" },
-  { name: "Rose Pink",      color1: "#db2777", color2: "#f9a8d4" },
-  { name: "Fuchsia",        color1: "#c026d3", color2: "#f0abfc" },
-  { name: "Purple Violet",  color1: "#7c3aed", color2: "#c4b5fd" },
-  { name: "Deep Indigo",    color1: "#4f46e5", color2: "#a5b4fc" },
-  { name: "Midnight",       color1: "#1e293b", color2: "#475569" },
-  { name: "Slate Grey",     color1: "#475569", color2: "#94a3b8" },
-  { name: "Cyberpunk Duo",  color1: "#ec4899", color2: "#8b5cf6" }
+  { name: "Default Blue", color1: "#2563eb", color2: "#93c5fd" },
+  { name: "Ocean Cyan", color1: "#0284c7", color2: "#7dd3fc" },
+  { name: "Teal Aqua", color1: "#0d9488", color2: "#5eead4" },
+  { name: "Emerald Green", color1: "#059669", color2: "#6ee7b7" },
+  { name: "Forest Green", color1: "#16a34a", color2: "#86efac" },
+  { name: "Sunny Gold", color1: "#d97706", color2: "#fde047" },
+  { name: "Amber Bronze", color1: "#b45309", color2: "#fcd34d" },
+  { name: "Sunset Orange", color1: "#ea580c", color2: "#fdba74" },
+  { name: "Crimson Red", color1: "#dc2626", color2: "#fca5a5" },
+  { name: "Rose Pink", color1: "#db2777", color2: "#f9a8d4" },
+  { name: "Fuchsia", color1: "#c026d3", color2: "#f0abfc" },
+  { name: "Purple Violet", color1: "#7c3aed", color2: "#c4b5fd" },
+  { name: "Deep Indigo", color1: "#4f46e5", color2: "#a5b4fc" },
+  { name: "Midnight", color1: "#1e293b", color2: "#475569" },
+  { name: "Slate Grey", color1: "#475569", color2: "#94a3b8" },
+  { name: "Cyberpunk Duo", color1: "#ec4899", color2: "#8b5cf6" }
 ];
 
 function initColorPalettes() {
@@ -1490,6 +1528,7 @@ window.addEventListener("DOMContentLoaded", () => {
 
   setupDownloadsListener();
   setupWallpaperSync();
+  setupPipSync();
 
   window.addEventListener("keydown", (e) => {
     if (e.key === "F12" || (e.ctrlKey && e.shiftKey && e.key.toLowerCase() === "i")) {

@@ -1,0 +1,580 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <title>MR.SKY Floating Video</title>
+  <style>
+    * {
+      box-sizing: border-box;
+      margin: 0;
+      padding: 0;
+      user-select: none;
+    }
+
+    html, body {
+      width: 100%;
+      height: 100%;
+      overflow: hidden;
+      background: transparent;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+      color: #f8fafc;
+    }
+
+    .pip-shell {
+      position: relative;
+      width: 100%;
+      height: 100%;
+      border-radius: 14px;
+      overflow: hidden;
+      background: #090b12;
+      border: 1px solid rgba(255, 255, 255, 0.16);
+      box-shadow: 0 18px 48px rgba(0, 0, 0, 0.65);
+      display: flex;
+      flex-direction: column;
+      justify-content: space-between;
+    }
+
+    /* Video element fills the floating window */
+    #pipVideo {
+      position: absolute;
+      inset: 0;
+      width: 100%;
+      height: 100%;
+      object-fit: contain;
+      background: #05060a;
+      display: block;
+    }
+
+    .pip-drag-surface {
+      position: absolute;
+      inset: 0;
+      -webkit-app-region: drag;
+      z-index: 1;
+    }
+
+    /* Compact fallback mode (when site uses cross-origin Native PiP + MR.SKY Remote) */
+    body.compact-mode .pip-shell {
+      background: rgba(14, 17, 27, 0.94);
+      border-color: rgba(96, 165, 250, 0.35);
+      padding: 8px 10px;
+      gap: 6px;
+    }
+
+    body.compact-mode #pipVideo,
+    body.compact-mode .pip-loading {
+      display: none !important;
+    }
+
+    body.compact-mode .pip-top-bar,
+    body.compact-mode .pip-bottom-bar {
+      position: relative;
+      background: transparent;
+      padding: 0;
+      opacity: 1 !important;
+      pointer-events: auto !important;
+      transform: none !important;
+    }
+
+    .pip-loading {
+      position: absolute;
+      inset: 0;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      flex-direction: column;
+      gap: 8px;
+      background: radial-gradient(circle at center, #131829 0%, #07090f 100%);
+      font-size: 12px;
+      color: #94a3b8;
+      z-index: 2;
+      transition: opacity 0.2s ease;
+    }
+
+    .pip-loading.hidden {
+      display: none;
+      opacity: 0;
+      pointer-events: none;
+    }
+
+    /* Overlay Top & Bottom Bars */
+    .pip-top-bar,
+    .pip-bottom-bar {
+      position: relative;
+      z-index: 5;
+      transition: opacity 0.2s ease, transform 0.2s ease;
+    }
+
+    .pip-shell:not(.controls-visible):not(.is-paused) .pip-top-bar,
+    .pip-shell:not(.controls-visible):not(.is-paused) .pip-bottom-bar {
+      opacity: 0;
+      pointer-events: none;
+    }
+
+    .pip-top-bar {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      padding: 10px 12px 18px 12px;
+      background: linear-gradient(180deg, rgba(6, 8, 14, 0.88) 0%, rgba(6, 8, 14, 0.45) 65%, transparent 100%);
+      -webkit-app-region: drag;
+    }
+
+    .pip-bottom-bar {
+      display: flex;
+      flex-direction: column;
+      gap: 7px;
+      padding: 18px 12px 10px 12px;
+      background: linear-gradient(0deg, rgba(6, 8, 14, 0.92) 0%, rgba(6, 8, 14, 0.52) 65%, transparent 100%);
+      -webkit-app-region: drag;
+    }
+
+    .no-drag {
+      -webkit-app-region: no-drag;
+    }
+
+    .pip-time-pill {
+      font-size: 11px;
+      font-weight: 600;
+      font-variant-numeric: tabular-nums;
+      color: #cbd5e1;
+      background: rgba(255, 255, 255, 0.08);
+      padding: 4px 8px;
+      border-radius: 999px;
+      white-space: nowrap;
+      flex-shrink: 0;
+    }
+
+    /* Top Center Cluster: [-10s] [Back to tab] [+10s] */
+    .top-center-cluster {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      margin: 0 auto;
+    }
+
+    .skip-btn {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 3px;
+      height: 28px;
+      padding: 0 9px;
+      border-radius: 999px;
+      border: 1px solid rgba(255, 255, 255, 0.14);
+      background: rgba(15, 23, 42, 0.72);
+      color: #f8fafc;
+      font-size: 11px;
+      font-weight: 700;
+      cursor: pointer;
+      transition: background 0.15s ease, transform 0.12s ease, border-color 0.15s ease;
+    }
+
+    .skip-btn:hover {
+      background: rgba(59, 130, 246, 0.35);
+      border-color: rgba(96, 165, 250, 0.65);
+      transform: scale(1.05);
+    }
+
+    .skip-btn:active {
+      transform: scale(0.95);
+    }
+
+    .back-to-tab-btn {
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+      height: 28px;
+      padding: 0 11px;
+      border-radius: 999px;
+      border: 1px solid rgba(255, 255, 255, 0.2);
+      background: rgba(255, 255, 255, 0.12);
+      color: #ffffff;
+      font-size: 11.5px;
+      font-weight: 600;
+      cursor: pointer;
+      white-space: nowrap;
+      transition: background 0.15s ease, transform 0.12s ease;
+    }
+
+    .back-to-tab-btn:hover {
+      background: #2563eb;
+      border-color: #60a5fa;
+      transform: translateY(-1px);
+    }
+
+    .close-pip-btn {
+      width: 28px;
+      height: 28px;
+      border-radius: 50%;
+      border: 1px solid rgba(255, 255, 255, 0.14);
+      background: rgba(15, 23, 42, 0.72);
+      color: #cbd5e1;
+      font-size: 16px;
+      line-height: 1;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      cursor: pointer;
+      flex-shrink: 0;
+      transition: background 0.15s ease, color 0.15s ease;
+    }
+
+    .close-pip-btn:hover {
+      background: #ef4444;
+      border-color: #f87171;
+      color: #ffffff;
+    }
+
+    /* Progress Seek Bar */
+    .pip-progress-wrap {
+      width: 100%;
+      height: 12px;
+      display: flex;
+      align-items: center;
+      cursor: pointer;
+    }
+
+    .pip-progress-track {
+      position: relative;
+      width: 100%;
+      height: 4px;
+      background: rgba(255, 255, 255, 0.22);
+      border-radius: 999px;
+      overflow: hidden;
+      transition: height 0.12s ease;
+    }
+
+    .pip-progress-wrap:hover .pip-progress-track {
+      height: 6px;
+    }
+
+    .pip-progress-fill {
+      height: 100%;
+      width: 0%;
+      background: linear-gradient(90deg, #3b82f6, #60a5fa);
+      border-radius: 999px;
+    }
+
+    /* Bottom Controls Row: [Prev] [Next] [Play/Pause] ... [Mute] */
+    .bottom-controls-row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+    }
+
+    .transport-left-group {
+      display: flex;
+      align-items: center;
+      gap: 7px;
+    }
+
+    .ctrl-circle-btn {
+      width: 31px;
+      height: 31px;
+      border-radius: 50%;
+      border: 1px solid rgba(255, 255, 255, 0.14);
+      background: rgba(255, 255, 255, 0.1);
+      color: #f8fafc;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      cursor: pointer;
+      transition: background 0.15s ease, transform 0.12s ease, border-color 0.15s ease;
+    }
+
+    .ctrl-circle-btn:hover {
+      background: rgba(255, 255, 255, 0.22);
+      border-color: rgba(255, 255, 255, 0.4);
+      transform: scale(1.06);
+    }
+
+    .ctrl-circle-btn:active {
+      transform: scale(0.94);
+    }
+
+    .play-pause-btn {
+      width: 36px;
+      height: 36px;
+      border-radius: 50%;
+      border: none;
+      background: #2563eb;
+      color: #ffffff;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      cursor: pointer;
+      box-shadow: 0 4px 14px rgba(37, 99, 235, 0.48);
+      transition: background 0.15s ease, transform 0.12s ease;
+    }
+
+    .play-pause-btn:hover {
+      background: #3b82f6;
+      transform: scale(1.07);
+    }
+
+    .play-pause-btn:active {
+      transform: scale(0.94);
+    }
+
+    .pip-right-tools {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      min-width: 0;
+    }
+
+    .pip-video-title {
+      font-size: 11px;
+      color: #94a3b8;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      max-width: 145px;
+    }
+  </style>
+</head>
+<body>
+  <div class="pip-shell controls-visible" id="pipShell">
+    <div class="pip-drag-surface"></div>
+    <video id="pipVideo" autoplay muted playsinline></video>
+
+    <div class="pip-loading" id="pipLoading">
+      <span>Connecting floating video stream...</span>
+    </div>
+
+    <!-- TOP BAR: [-10s] [Back to tab] [+10s] + Close -->
+    <div class="pip-top-bar">
+      <div class="pip-time-pill" id="pipTimePill">0:00 / 0:00</div>
+
+      <div class="top-center-cluster no-drag">
+        <button class="skip-btn" onclick="sendPipCmd('seekBackward', 10)" title="Skip back 10 seconds">
+          <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round">
+            <polyline points="1 4 1 10 7 10"></polyline>
+            <path d="M3.51 15a9 9 0 1 0 2.13-9.36L1 10"></path>
+          </svg>
+          <span>10s</span>
+        </button>
+
+        <button class="back-to-tab-btn" onclick="sendPipCmd('backToTab')" title="Return to browser tab">
+          <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round">
+            <polyline points="15 3 21 3 21 9"></polyline>
+            <polyline points="9 21 3 21 3 15"></polyline>
+            <line x1="21" y1="3" x2="14" y2="10"></line>
+            <line x1="3" y1="21" x2="10" y2="14"></line>
+          </svg>
+          <span>Back to tab</span>
+        </button>
+
+        <button class="skip-btn" onclick="sendPipCmd('seekForward', 10)" title="Skip forward 10 seconds">
+          <span>10s</span>
+          <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round">
+            <polyline points="23 4 23 10 17 10"></polyline>
+            <path d="M20.49 15a9 9 0 1 1-2.12-9.36L23 10"></path>
+          </svg>
+        </button>
+      </div>
+
+      <button class="close-pip-btn no-drag" onclick="sendPipCmd('close')" title="Close Picture-in-Picture">&times;</button>
+    </div>
+
+    <!-- BOTTOM BAR: [Prev] [Next] [Pause/Play] (Prev & Next on left of Pause!) -->
+    <div class="pip-bottom-bar">
+      <div class="pip-progress-wrap no-drag" id="pipProgressWrap" onclick="handleSeekClick(event)">
+        <div class="pip-progress-track">
+          <div class="pip-progress-fill" id="pipProgressFill"></div>
+        </div>
+      </div>
+
+      <div class="bottom-controls-row">
+        <div class="transport-left-group no-drag">
+          <button class="ctrl-circle-btn" onclick="sendPipCmd('prev')" title="Previous video">
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="currentColor">
+              <polygon points="19 20 9 12 19 4 19 20"></polygon>
+              <line x1="5" y1="19" x2="5" y2="5" stroke="currentColor" stroke-width="2.5" stroke-linecap="round"></line>
+            </svg>
+          </button>
+
+          <button class="ctrl-circle-btn" onclick="sendPipCmd('next')" title="Next video">
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="currentColor">
+              <polygon points="5 4 15 12 5 20 5 4"></polygon>
+              <line x1="19" y1="5" x2="19" y2="19" stroke="currentColor" stroke-width="2.5" stroke-linecap="round"></line>
+            </svg>
+          </button>
+
+          <button class="play-pause-btn" id="playPauseBtn" onclick="sendPipCmd('togglePlay')" title="Play / Pause">
+            <svg id="pauseIcon" width="16" height="16" viewBox="0 0 24 24" fill="currentColor">
+              <rect x="6" y="4" width="4" height="16" rx="1"></rect>
+              <rect x="14" y="4" width="4" height="16" rx="1"></rect>
+            </svg>
+            <svg id="playIcon" width="16" height="16" viewBox="0 0 24 24" fill="currentColor" style="display: none; margin-left: 2px;">
+              <polygon points="6 4 20 12 6 20 6 4"></polygon>
+            </svg>
+          </button>
+        </div>
+
+        <div class="pip-right-tools no-drag">
+          <span class="pip-video-title" id="pipVideoTitle">MR.SKY Player</span>
+          <button class="ctrl-circle-btn" id="muteBtn" onclick="sendPipCmd('toggleMute')" title="Mute / Unmute">
+            <svg id="volOnIcon" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+              <polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"></polygon>
+              <path d="M15.54 8.46a5 5 0 0 1 0 7.07"></path>
+            </svg>
+            <svg id="volOffIcon" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" style="display: none;">
+              <polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"></polygon>
+              <line x1="23" y1="9" x2="17" y2="15"></line>
+              <line x1="17" y1="9" x2="23" y2="15"></line>
+            </svg>
+          </button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    const { ipcRenderer } = require("electron");
+    const shell = document.getElementById("pipShell");
+    const pipVideo = document.getElementById("pipVideo");
+    const loadingEl = document.getElementById("pipLoading");
+    const timePill = document.getElementById("pipTimePill");
+    const progressFill = document.getElementById("pipProgressFill");
+    const pauseIcon = document.getElementById("pauseIcon");
+    const playIcon = document.getElementById("playIcon");
+    const volOnIcon = document.getElementById("volOnIcon");
+    const volOffIcon = document.getElementById("volOffIcon");
+    const titleEl = document.getElementById("pipVideoTitle");
+
+    let pc = null;
+    let currentDuration = 0;
+    let hideControlsTimer = null;
+
+    function formatTime(sec) {
+      if (!isFinite(sec) || sec < 0) return "0:00";
+      const s = Math.floor(sec);
+      const hrs = Math.floor(s / 3600);
+      const mins = Math.floor((s % 3600) / 60);
+      const secs = s % 60;
+      if (hrs > 0) return `${hrs}:${String(mins).padStart(2, "0")}:${String(secs).padStart(2, "0")}`;
+      return `${mins}:${String(secs).padStart(2, "0")}`;
+    }
+
+    function sendPipCmd(cmd, value) {
+      ipcRenderer.send("pip-window-command", { cmd, value });
+    }
+
+    function handleSeekClick(e) {
+      if (!currentDuration || !isFinite(currentDuration)) return;
+      const rect = e.currentTarget.getBoundingClientRect();
+      const ratio = Math.max(0, Math.min(1, (e.clientX - rect.left) / rect.width));
+      sendPipCmd("seekTo", ratio * currentDuration);
+    }
+
+    function showControlsTemporarily() {
+      shell.classList.add("controls-visible");
+      clearTimeout(hideControlsTimer);
+      hideControlsTimer = setTimeout(() => {
+        if (!shell.classList.contains("is-paused") && !document.body.classList.contains("compact-mode")) {
+          shell.classList.remove("controls-visible");
+        }
+      }, 2200);
+    }
+
+    shell.addEventListener("mousemove", showControlsTemporarily);
+    shell.addEventListener("mouseenter", showControlsTemporarily);
+    shell.addEventListener("mouseleave", () => {
+      if (!shell.classList.contains("is-paused") && !document.body.classList.contains("compact-mode")) {
+        shell.classList.remove("controls-visible");
+      }
+    });
+
+    function setupPeerConnection() {
+      if (pc) {
+        try { pc.close(); } catch {}
+      }
+      document.body.classList.remove("compact-mode");
+      loadingEl.classList.remove("hidden");
+
+      pc = new RTCPeerConnection({ iceServers: [] });
+      pc.ontrack = (ev) => {
+        const stream = ev.streams[0] || new MediaStream([ev.track]);
+        pipVideo.srcObject = stream;
+        pipVideo.play().catch(() => {});
+        loadingEl.classList.add("hidden");
+      };
+      pc.onicecandidate = (ev) => {
+        if (ev.candidate) {
+          ipcRenderer.send("pip-signal-to-tab", { ice: JSON.stringify(ev.candidate) });
+        }
+      };
+    }
+
+    ipcRenderer.on("pip-init", (event, data = {}) => {
+      if (data.title && titleEl) titleEl.innerText = data.title;
+      if (data.compact) {
+        document.body.classList.add("compact-mode");
+        loadingEl.classList.add("hidden");
+      } else {
+        setupPeerConnection();
+      }
+    });
+
+    ipcRenderer.on("pip-signal", async (event, msg) => {
+      try {
+        if (!pc) setupPeerConnection();
+        if (msg.sdp) {
+          const desc = JSON.parse(msg.sdp);
+          await pc.setRemoteDescription(desc);
+          if (desc.type === "offer") {
+            const answer = await pc.createAnswer();
+            await pc.setLocalDescription(answer);
+            ipcRenderer.send("pip-signal-to-tab", { sdp: JSON.stringify(answer) });
+          }
+        } else if (msg.ice) {
+          await pc.addIceCandidate(JSON.parse(msg.ice));
+        }
+      } catch (e) {}
+    });
+
+    ipcRenderer.on("pip-state", (event, state) => {
+      if (!state) return;
+      if (state.compact !== undefined) {
+        document.body.classList.toggle("compact-mode", Boolean(state.compact));
+        if (state.compact) loadingEl.classList.add("hidden");
+      }
+      if (state.title && titleEl) titleEl.innerText = state.title;
+
+      const paused = Boolean(state.paused);
+      shell.classList.toggle("is-paused", paused);
+      pauseIcon.style.display = paused ? "none" : "block";
+      playIcon.style.display = paused ? "block" : "none";
+      if (paused) shell.classList.add("controls-visible");
+
+      const muted = Boolean(state.muted);
+      volOnIcon.style.display = muted ? "none" : "block";
+      volOffIcon.style.display = muted ? "block" : "none";
+
+      currentDuration = Number(state.duration) || 0;
+      const cur = Number(state.currentTime) || 0;
+      timePill.innerText = `${formatTime(cur)} / ${formatTime(currentDuration)}`;
+      const pct = currentDuration > 0 ? Math.max(0, Math.min(100, (cur / currentDuration) * 100)) : 0;
+      progressFill.style.width = `${pct}%`;
+    });
+
+    window.addEventListener("keydown", (e) => {
+      if (e.key === " " || e.key.toLowerCase() === "k") {
+        e.preventDefault();
+        sendPipCmd("togglePlay");
+      } else if (e.key === "ArrowLeft") {
+        e.preventDefault();
+        sendPipCmd("seekBackward", 10);
+      } else if (e.key === "ArrowRight") {
+        e.preventDefault();
+        sendPipCmd("seekForward", 10);
+      } else if (e.key === "Escape") {
+        sendPipCmd("close");
+      }
+    });
+  </script>
+</body>
+</html>

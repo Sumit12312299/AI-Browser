@@ -1,4 +1,4 @@
-const { app, BrowserWindow, session, ipcMain, dialog, shell, webContents } = require("electron");
+const { app, BrowserWindow, session, ipcMain, dialog, shell, webContents, screen } = require("electron");
 const path = require("path");
 const fs = require("fs");
 
@@ -178,6 +178,10 @@ function createWindow() {
     win.show();
     win.focus();
   });
+
+  win.on("closed", () => {
+    closeActivePipSession({ notifyMain: false });
+  });
 }
 
 app.whenReady().then(() => {
@@ -242,6 +246,53 @@ ipcMain.on("open-customize-sidebar", () => {
 });
 
 // ── Picture-in-Picture (Floating Video) Cross-Frame Controller ──────────
+let pipWindow = null;
+let activePipSession = null; // { webContentsId, frame, videoIndex, compact, syncTimer }
+
+function getMainBrowserWindow() {
+  return BrowserWindow.getAllWindows().find((w) => !w.isDestroyed() && w !== pipWindow) || null;
+}
+
+async function closeActivePipSession({ notifyMain = true } = {}) {
+  const sessionInfo = activePipSession;
+  activePipSession = null;
+
+  if (sessionInfo && sessionInfo.syncTimer) {
+    clearInterval(sessionInfo.syncTimer);
+  }
+
+  if (sessionInfo && sessionInfo.webContentsId) {
+    try {
+      const wc = webContents.fromId(sessionInfo.webContentsId);
+      if (wc && !wc.isDestroyed()) {
+        wc.setBackgroundThrottling(true);
+        const frames = wc.mainFrame?.framesInSubtree || (wc.mainFrame ? [wc.mainFrame] : []);
+        for (const fr of frames) {
+          fr.executeJavaScript(`
+            try {
+              if (typeof window.__mrskyPipCleanup === 'function') window.__mrskyPipCleanup();
+              if (document.pictureInPictureElement) document.exitPictureInPicture().catch(() => {});
+            } catch (e) {}
+          `).catch(() => {});
+        }
+      }
+    } catch {}
+  }
+
+  const win = pipWindow;
+  pipWindow = null;
+  if (win && !win.isDestroyed()) {
+    try { win.destroy(); } catch {}
+  }
+
+  if (notifyMain && sessionInfo) {
+    const mainWin = getMainBrowserWindow();
+    if (mainWin) {
+      mainWin.webContents.send("pip-closed", { webContentsId: sessionInfo.webContentsId });
+    }
+  }
+}
+
 async function inspectWebContentsVideos(wc) {
   if (!wc || wc.isDestroyed() || !wc.mainFrame) {
     return { pipFrame: null, best: null };
@@ -256,7 +307,7 @@ async function inspectWebContentsVideos(wc) {
     try {
       const info = await frame.executeJavaScript(`
         (() => {
-          const hasPip = Boolean(document.pictureInPictureElement);
+          const hasPip = Boolean(document.pictureInPictureElement || window.__mrskyPipVideo);
           const videos = Array.from(document.querySelectorAll("video")).map((v, index) => {
             const rect = v.getBoundingClientRect();
             const area = Math.max(0, rect.width) * Math.max(0, rect.height);
@@ -299,11 +350,229 @@ async function inspectWebContentsVideos(wc) {
   return { pipFrame, best };
 }
 
+function buildFramePipInjectorScript(videoIndex) {
+  return `
+    (async () => {
+      const v = document.querySelectorAll("video")[${videoIndex}];
+      if (!v) return { success: false, error: "Video element not found" };
+
+      if (typeof window.__mrskyPipCleanup === "function") {
+        try { window.__mrskyPipCleanup(); } catch (e) {}
+      }
+
+      window.__mrskyPipVideo = v;
+      v.disablePictureInPicture = false;
+      v.removeAttribute("disablepictureinpicture");
+
+      const findAndClickControl = (selectors) => {
+        for (const sel of selectors) {
+          const el = document.querySelector(sel);
+          if (!el) continue;
+          const disabled = el.disabled || el.getAttribute("aria-disabled") === "true";
+          if (!disabled) {
+            el.click();
+            return true;
+          }
+        }
+        return false;
+      };
+
+      const doPrev = () => {
+        const clicked = findAndClickControl([
+          "a.ytp-prev-button",
+          "button.ytp-prev-button",
+          "[aria-label*='Previous video' i]",
+          "[aria-label*='Previous track' i]",
+          "[aria-label*='Prev episode' i]",
+          ".btn-prev",
+          ".prev-episode",
+          "a[rel='prev']"
+        ]);
+        if (!clicked) {
+          if (v.currentTime > 3) {
+            v.currentTime = 0;
+          } else {
+            return false;
+          }
+        }
+        return true;
+      };
+
+      const doNext = () => {
+        const clicked = findAndClickControl([
+          "a.ytp-next-button",
+          "button.ytp-next-button",
+          "[aria-label*='Next video' i]",
+          "[aria-label*='Next track' i]",
+          "[aria-label*='Next episode' i]",
+          ".btn-next",
+          ".next-episode",
+          "a[rel='next']"
+        ]);
+        return clicked;
+      };
+
+      window.__mrskyPipCmd = (cmd, value) => {
+        const vid = window.__mrskyPipVideo || document.querySelectorAll("video")[${videoIndex}];
+        if (!vid) return { ok: false };
+        if (cmd === "togglePlay") {
+          if (vid.paused) vid.play().catch(() => {});
+          else vid.pause();
+          return { ok: true };
+        }
+        if (cmd === "toggleMute") {
+          vid.muted = !vid.muted;
+          return { ok: true };
+        }
+        if (cmd === "seekBackward") {
+          const step = Number(value) || 10;
+          vid.currentTime = Math.max(0, vid.currentTime - step);
+          return { ok: true };
+        }
+        if (cmd === "seekForward") {
+          const step = Number(value) || 10;
+          const maxT = isFinite(vid.duration) ? vid.duration : vid.currentTime + step;
+          vid.currentTime = Math.min(maxT, vid.currentTime + step);
+          return { ok: true };
+        }
+        if (cmd === "seekTo") {
+          const target = Number(value);
+          if (isFinite(target)) vid.currentTime = Math.max(0, target);
+          return { ok: true };
+        }
+        if (cmd === "prev") return { ok: true, handledInFrame: doPrev() };
+        if (cmd === "next") return { ok: true, handledInFrame: doNext() };
+        return { ok: false };
+      };
+
+      if ("mediaSession" in navigator) {
+        const trySetHandler = (act, fn) => {
+          try { navigator.mediaSession.setActionHandler(act, fn); } catch (e) {}
+        };
+        trySetHandler("play", () => v.play().catch(() => {}));
+        trySetHandler("pause", () => v.pause());
+        trySetHandler("seekbackward", (d) => window.__mrskyPipCmd("seekBackward", d?.seekOffset || 10));
+        trySetHandler("seekforward", (d) => window.__mrskyPipCmd("seekForward", d?.seekOffset || 10));
+        trySetHandler("previoustrack", () => window.__mrskyPipCmd("prev"));
+        trySetHandler("nexttrack", () => window.__mrskyPipCmd("next"));
+      }
+
+      if (v.readyState === 0) {
+        try { await v.play(); } catch (e) {}
+      }
+
+      const cleanupFns = [];
+      window.__mrskyPipCleanup = () => {
+        window.__mrskyPipVideo = null;
+        window.__mrskyPipOnSignal = null;
+        cleanupFns.forEach((fn) => { try { fn(); } catch (e) {} });
+      };
+
+      // Try live WebRTC captureStream into MR.SKY's custom floating window
+      try {
+        const stream = typeof v.captureStream === "function"
+          ? v.captureStream(30)
+          : (typeof v.mozCaptureStream === "function" ? v.mozCaptureStream(30) : null);
+
+        const videoTracks = stream ? stream.getVideoTracks() : [];
+        if (stream && videoTracks.length > 0) {
+          const pc = new RTCPeerConnection({ iceServers: [] });
+          videoTracks.forEach((track) => pc.addTrack(track, stream));
+
+          pc.onicecandidate = (ev) => {
+            if (ev.candidate) {
+              console.log("MRSKY_PIP_SIG:" + JSON.stringify({ ice: JSON.stringify(ev.candidate) }));
+            }
+          };
+
+          window.__mrskyPipOnSignal = async (msg) => {
+            try {
+              if (msg.sdp) await pc.setRemoteDescription(JSON.parse(msg.sdp));
+              else if (msg.ice) await pc.addIceCandidate(JSON.parse(msg.ice));
+            } catch (e) {}
+          };
+
+          cleanupFns.push(() => {
+            pc.close();
+            videoTracks.forEach((t) => t.stop());
+          });
+
+          const offer = await pc.createOffer();
+          await pc.setLocalDescription(offer);
+          console.log("MRSKY_PIP_SIG:" + JSON.stringify({ sdp: JSON.stringify(offer) }));
+          return { success: true, mode: "custom-stream", width: v.videoWidth || 0, height: v.videoHeight || 0 };
+        }
+      } catch (captureErr) {
+        // Cross-origin video blocked captureStream; fall back cleanly to Native PiP + MR.SKY Remote Pill
+      }
+
+      if (!v.dataset.mrskyPipBound) {
+        v.dataset.mrskyPipBound = "1";
+        v.addEventListener("leavepictureinpicture", () => console.log("MRSKY_PIP_STATE:LEAVE"));
+      }
+      await v.requestPictureInPicture();
+      return { success: true, mode: "native-fallback", width: v.videoWidth || 0, height: v.videoHeight || 0 };
+    })()
+  `;
+}
+
+function getPipWindowBounds({ width = 440, height = 258 } = {}) {
+  const area = screen.getPrimaryDisplay().workArea;
+  const margin = 18;
+  return {
+    width,
+    height,
+    x: Math.round(area.x + area.width - width - margin),
+    y: Math.round(area.y + area.height - height - margin)
+  };
+}
+
+function startPipStateSync(wc, frame, videoIndex) {
+  if (!activePipSession) return;
+  if (activePipSession.syncTimer) clearInterval(activePipSession.syncTimer);
+
+  activePipSession.syncTimer = setInterval(async () => {
+    if (!pipWindow || pipWindow.isDestroyed() || !activePipSession || !wc || wc.isDestroyed()) {
+      return;
+    }
+    try {
+      const state = await frame.executeJavaScript(`
+        (() => {
+          const vid = window.__mrskyPipVideo || document.querySelectorAll("video")[${videoIndex}];
+          if (!vid) return null;
+          return {
+            paused: Boolean(vid.paused),
+            muted: Boolean(vid.muted),
+            currentTime: Number(vid.currentTime) || 0,
+            duration: Number(vid.duration) || 0
+          };
+        })()
+      `);
+      if (state && pipWindow && !pipWindow.isDestroyed()) {
+        pipWindow.webContents.send("pip-state", {
+          ...state,
+          compact: activePipSession.compact,
+          title: wc.getTitle() || "MR.SKY Player"
+        });
+      }
+    } catch {}
+  }, 450);
+}
+
 ipcMain.handle("toggle-pip", async (event, { webContentsId, action = "toggle" } = {}) => {
   try {
     const wc = webContentsId ? webContents.fromId(webContentsId) : null;
     if (!wc || wc.isDestroyed()) {
       return { success: false, reason: "no-webcontents" };
+    }
+
+    const isSamePipTab = activePipSession && activePipSession.webContentsId === webContentsId;
+    if (isSamePipTab || (pipWindow && !pipWindow.isDestroyed() && action === "exit")) {
+      if (action === "inspect") {
+        return { success: true, hasVideo: true, inPip: isSamePipTab };
+      }
+      await closeActivePipSession({ notifyMain: true });
+      return { success: true, action: "exited" };
     }
 
     const { pipFrame, best } = await inspectWebContentsVideos(wc);
@@ -312,10 +581,7 @@ ipcMain.handle("toggle-pip", async (event, { webContentsId, action = "toggle" } 
       if (action === "inspect") {
         return { success: true, hasVideo: true, inPip: true };
       }
-      await pipFrame.executeJavaScript(
-        `document.pictureInPictureElement ? document.exitPictureInPicture() : Promise.resolve()`,
-        true
-      );
+      await closeActivePipSession({ notifyMain: true });
       return { success: true, action: "exited" };
     }
 
@@ -331,32 +597,146 @@ ipcMain.handle("toggle-pip", async (event, { webContentsId, action = "toggle" } 
       return { success: true, hasVideo: true, inPip: false, playing: best.playing };
     }
 
-    const res = await best.frame.executeJavaScript(`
-      (async () => {
-        const v = document.querySelectorAll("video")[${best.index}];
-        if (!v) return { success: false, error: "Video element not found" };
-        v.disablePictureInPicture = false;
-        v.removeAttribute("disablepictureinpicture");
-        if (!v.dataset.mrskyPipBound) {
-          v.dataset.mrskyPipBound = "1";
-          v.addEventListener("enterpictureinpicture", () => console.log("MRSKY_PIP_STATE:ENTER"));
-          v.addEventListener("leavepictureinpicture", () => console.log("MRSKY_PIP_STATE:LEAVE"));
-        }
-        if (v.readyState === 0) {
-          try { await v.play(); } catch (e) {}
-        }
-        await v.requestPictureInPicture();
-        return { success: true, width: v.videoWidth || 0, height: v.videoHeight || 0 };
-      })()
-    `, true);
+    // Close any previous PiP window before opening a new one
+    await closeActivePipSession({ notifyMain: false });
 
-    if (res && res.success) {
-      return { success: true, action: "entered", width: res.width, height: res.height };
+    const bounds = getPipWindowBounds({ width: 440, height: 260 });
+    pipWindow = new BrowserWindow({
+      ...bounds,
+      minWidth: 340,
+      minHeight: 88,
+      frame: false,
+      transparent: true,
+      alwaysOnTop: true,
+      resizable: true,
+      minimizable: false,
+      maximizable: false,
+      skipTaskbar: true,
+      hasShadow: true,
+      webPreferences: {
+        nodeIntegration: true,
+        contextIsolation: false
+      }
+    });
+    pipWindow.setAlwaysOnTop(true, "floating");
+    pipWindow.on("closed", () => {
+      if (activePipSession) {
+        closeActivePipSession({ notifyMain: true });
+      } else {
+        pipWindow = null;
+      }
+    });
+
+    await pipWindow.loadFile(path.join(__dirname, "pip.html"));
+
+    wc.setBackgroundThrottling(false);
+    activePipSession = {
+      webContentsId,
+      frame: best.frame,
+      videoIndex: best.index,
+      compact: false,
+      syncTimer: null
+    };
+
+    const pageTitle = wc.getTitle() || "MR.SKY Player";
+    pipWindow.webContents.send("pip-init", { title: pageTitle, compact: false });
+
+    const res = await best.frame.executeJavaScript(buildFramePipInjectorScript(best.index), true);
+    if (!res || !res.success) {
+      await closeActivePipSession({ notifyMain: true });
+      return { success: false, reason: "failed", error: res?.error || "Could not start PiP" };
     }
-    return { success: false, reason: "failed", error: res?.error || "Could not start PiP" };
+
+    if (res.mode === "native-fallback") {
+      activePipSession.compact = true;
+      const pillBounds = getPipWindowBounds({ width: 372, height: 96 });
+      if (pipWindow && !pipWindow.isDestroyed()) {
+        pipWindow.setBounds(pillBounds);
+        pipWindow.webContents.send("pip-init", { title: pageTitle, compact: true });
+      }
+    } else if (res.width > 0 && res.height > 0 && pipWindow && !pipWindow.isDestroyed()) {
+      const targetW = 440;
+      const targetH = Math.max(210, Math.min(360, Math.round(targetW * (res.height / res.width))));
+      pipWindow.setBounds(getPipWindowBounds({ width: targetW, height: targetH }));
+    }
+
+    startPipStateSync(wc, best.frame, best.index);
+    return {
+      success: true,
+      action: "entered",
+      mode: res.mode,
+      width: res.width,
+      height: res.height
+    };
   } catch (err) {
+    await closeActivePipSession({ notifyMain: true });
     return { success: false, reason: "error", error: err.message };
   }
+});
+
+ipcMain.on("pip-signal-from-tab", (event, payload) => {
+  if (pipWindow && !pipWindow.isDestroyed() && payload) {
+    pipWindow.webContents.send("pip-signal", payload);
+  }
+});
+
+ipcMain.on("pip-signal-to-tab", (event, payload) => {
+  if (!activePipSession || !activePipSession.frame || !payload) return;
+  try {
+    activePipSession.frame.executeJavaScript(
+      `if (typeof window.__mrskyPipOnSignal === 'function') window.__mrskyPipOnSignal(${JSON.stringify(payload)});`
+    ).catch(() => {});
+  } catch {}
+});
+
+ipcMain.on("pip-window-command", async (event, { cmd, value } = {}) => {
+  const sessionInfo = activePipSession;
+  if (!sessionInfo) return;
+
+  if (cmd === "close") {
+    await closeActivePipSession({ notifyMain: true });
+    return;
+  }
+
+  if (cmd === "backToTab") {
+    const mainWin = getMainBrowserWindow();
+    if (mainWin && !mainWin.isDestroyed()) {
+      if (mainWin.isMinimized()) mainWin.restore();
+      mainWin.show();
+      mainWin.focus();
+      mainWin.webContents.send("pip-back-to-tab", { webContentsId: sessionInfo.webContentsId });
+    }
+    await closeActivePipSession({ notifyMain: true });
+    return;
+  }
+
+  try {
+    const wc = webContents.fromId(sessionInfo.webContentsId);
+    const result = await sessionInfo.frame.executeJavaScript(
+      `typeof window.__mrskyPipCmd === 'function' ? window.__mrskyPipCmd(${JSON.stringify(cmd)}, ${JSON.stringify(value)}) : { ok: false }`
+    );
+
+    // If prev/next video controls live outside an iframe (in wc.mainFrame), trigger them there too!
+    if ((cmd === "prev" || cmd === "next") && result && !result.handledInFrame && wc && !wc.isDestroyed() && wc.mainFrame) {
+      const targetSelectors = cmd === "prev"
+        ? ["a.ytp-prev-button", "button.ytp-prev-button", "[aria-label*='Prev' i]", ".prev-episode", ".btn-prev", "a[rel='prev']"]
+        : ["a.ytp-next-button", "button.ytp-next-button", "[aria-label*='Next' i]", ".next-episode", ".btn-next", "a[rel='next']"];
+      await wc.mainFrame.executeJavaScript(`
+        (() => {
+          const sels = ${JSON.stringify(targetSelectors)};
+          for (const sel of sels) {
+            const el = document.querySelector(sel);
+            if (el && !el.disabled && el.getAttribute("aria-disabled") !== "true") {
+              el.click();
+              return true;
+            }
+          }
+          ${cmd === "prev" ? "if (history.length > 1) history.back();" : ""}
+          return false;
+        })()
+      `).catch(() => {});
+    }
+  } catch {}
 });
 
 // ── Shortcuts Persistence (JSON file in userData) ─────────────────────────
