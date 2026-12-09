@@ -170,90 +170,157 @@
 
     <!-- Right Sidebar: Customize Chrome Style Appearance Panel -->
     <aside class="customize-sidebar" id="customizeSidebar">
-      <div class="customize-header">
-        <span class="customize-title">Customize MR.SKY</span>
-        <button class="customize-close-btn" onclick="toggleCustomizeSidebar(false)" title="Close">&times;</button>
-      </div>
+      <!-- VIEW 1: Main Appearance View -->
+      <div class="customize-view active" id="customizeMainView">
+        <div class="customize-header">
+          <span class="customize-title">Customize MR.SKY</span>
+          <button class="customize-close-btn" onclick="toggleCustomizeSidebar(false)" title="Close">&times;</button>
+        </div>
 
-      <div class="customize-content">
-        <!-- Google Chrome Active Theme Import Card (auto-detected if Chrome is installed) -->
-        <div class="customize-card chrome-import-card" id="chromeThemeImportCard" style="display: none;">
-          <div class="chrome-import-top">
-            <div class="chrome-logo-badge">
-              <svg width="16" height="16" viewBox="0 0 24 24" fill="none">
-                <circle cx="12" cy="12" r="10" stroke="#60a5fa" stroke-width="2"></circle>
-                <circle cx="12" cy="12" r="4" fill="#3b82f6"></circle>
-              </svg>
-              <div>
-                <div class="customize-section-title" style="margin-bottom:0;">Google Chrome Theme</div>
-                <div class="chrome-import-sub" id="chromeImportSub">Detected on this PC</div>
+        <div class="customize-content">
+          <!-- Google Chrome Active Theme Import Card (auto-detected if Chrome is installed) -->
+          <div class="customize-card chrome-import-card" id="chromeThemeImportCard" style="display: none;">
+            <div class="chrome-import-top">
+              <div class="chrome-logo-badge">
+                <svg width="16" height="16" viewBox="0 0 24 24" fill="none">
+                  <circle cx="12" cy="12" r="10" stroke="#60a5fa" stroke-width="2"></circle>
+                  <circle cx="12" cy="12" r="4" fill="#3b82f6"></circle>
+                </svg>
+                <div>
+                  <div class="customize-section-title" style="margin-bottom:0;">Google Chrome Theme</div>
+                  <div class="chrome-import-sub" id="chromeImportSub">Detected on this PC</div>
+                </div>
+              </div>
+            </div>
+            <div class="chrome-preview-wrap" id="chromePreviewWrap" onclick="importGoogleChromeTheme()" title="Click to apply your Google Chrome theme">
+              <img id="chromePreviewImg" class="chrome-preview-img" src="" alt="Chrome Theme Preview" />
+              <div class="chrome-preview-overlay">
+                <span class="chrome-preview-btn">Use Chrome Theme</span>
               </div>
             </div>
           </div>
-          <div class="chrome-preview-wrap" id="chromePreviewWrap" onclick="importGoogleChromeTheme()" title="Click to apply your Google Chrome theme">
-            <img id="chromePreviewImg" class="chrome-preview-img" src="" alt="Chrome Theme Preview" />
-            <div class="chrome-preview-overlay">
-              <span class="chrome-preview-btn">Use Chrome Theme</span>
+
+          <!-- Appearance Card -->
+          <div class="customize-card">
+            <div class="customize-section-title">Appearance</div>
+            <div class="customize-section-desc">Browse Chrome theme collections or upload your own wallpaper</div>
+
+            <button class="change-theme-big-btn" onclick="showCustomizeView('themes')">
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                <rect x="3" y="3" width="18" height="18" rx="3"></rect>
+                <circle cx="8.5" cy="8.5" r="1.5"></circle>
+                <polyline points="21 15 16 10 5 21"></polyline>
+              </svg>
+              <span>Change theme</span>
+            </button>
+            <input type="file" id="sidebarWallpaperInput" accept="image/*" style="display: none;" onchange="handleSidebarWallpaperFile(event)" />
+
+            <!-- Quick Preview Strip of Popular Collections -->
+            <div class="quick-themes-strip" id="quickThemesStrip">
+              <!-- Populated dynamically -->
+            </div>
+
+            <!-- Fit Modes (No crop, Cover, Stretch) -->
+            <div class="fit-control-label">Aspect Ratio / Fit:</div>
+            <div class="fit-mode-pills">
+              <button class="fit-pill active" id="sidebar-fit-smart" onclick="setSidebarFitMode('smart')">Fit (No Crop)</button>
+              <button class="fit-pill" id="sidebar-fit-cover" onclick="setSidebarFitMode('cover')">Fill (Cover)</button>
+              <button class="fit-pill" id="sidebar-fit-stretch" onclick="setSidebarFitMode('stretch')">Stretch</button>
+            </div>
+
+            <!-- Dimness slider -->
+            <div class="dim-control-row">
+              <span class="dim-label">Overlay Dimness:</span>
+              <input type="range" min="10" max="85" value="50" class="dim-range-slider" id="sidebarDimSlider" oninput="handleSidebarDimChange(this.value)" />
+              <span class="dim-pct-text" id="sidebarDimText">50%</span>
             </div>
           </div>
-        </div>
 
-        <!-- Google Chrome Curated Theme Gallery -->
-        <div class="customize-card">
-          <div class="customize-section-title">Chrome Themes</div>
-          <div class="customize-section-desc">Built-in Google Chrome style wallpaper &amp; color themes</div>
-          <div class="chrome-themes-grid" id="chromeThemesGrid">
-            <!-- Populated dynamically from CHROME_THEME_PRESETS -->
+          <!-- Color Palette Grid (Chrome Two-Tone Circles) -->
+          <div class="customize-card">
+            <div class="customize-section-title">Theme Colors</div>
+            <div class="theme-mode-tabs">
+              <button class="mode-tab-btn active" id="theme-mode-device" onclick="setThemeMode('device')">Device</button>
+              <button class="mode-tab-btn" id="theme-mode-dark" onclick="setThemeMode('dark')">Dark</button>
+              <button class="mode-tab-btn" id="theme-mode-light" onclick="setThemeMode('light')">Light</button>
+            </div>
+
+            <div class="color-palette-grid" id="colorPaletteGrid">
+              <!-- 16 circular color swatches populated dynamically -->
+            </div>
+          </div>
+
+          <div class="customize-actions-bottom">
+            <button class="reset-theme-btn" onclick="resetToDefaultTheme()">Reset to Default Theme</button>
           </div>
         </div>
+      </div>
 
-        <!-- Appearance Card -->
-        <div class="customize-card">
-          <div class="customize-section-title">Custom Wallpaper</div>
-          <div class="customize-section-desc">Upload your own 1K–5K image or fine-tune display fit</div>
-
-          <button class="change-theme-big-btn" onclick="triggerWallpaperUpload()">
-            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
-              <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path>
-              <polyline points="17 8 12 3 7 8"></polyline>
-              <line x1="12" y1="3" x2="12" y2="15"></line>
-            </svg>
-            <span>Change theme / Upload Image</span>
-          </button>
-          <input type="file" id="sidebarWallpaperInput" accept="image/*" style="display: none;" onchange="handleSidebarWallpaperFile(event)" />
-
-          <!-- Fit Modes (No crop, Cover, Stretch) -->
-          <div class="fit-control-label">Aspect Ratio / Fit:</div>
-          <div class="fit-mode-pills">
-            <button class="fit-pill active" id="sidebar-fit-smart" onclick="setSidebarFitMode('smart')">Fit (No Crop)</button>
-            <button class="fit-pill" id="sidebar-fit-cover" onclick="setSidebarFitMode('cover')">Fill (Cover)</button>
-            <button class="fit-pill" id="sidebar-fit-stretch" onclick="setSidebarFitMode('stretch')">Stretch</button>
+      <!-- VIEW 2: Chrome Themes Collections View (Matches Customize Chrome) -->
+      <div class="customize-view" id="customizeThemesView">
+        <div class="customize-header">
+          <div class="customize-header-left">
+            <button class="customize-back-btn" onclick="showCustomizeView('main')" title="Back">
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+                <polyline points="15 18 9 12 15 6"></polyline>
+              </svg>
+            </button>
+            <span class="customize-title">Themes</span>
           </div>
-
-          <!-- Dimness slider -->
-          <div class="dim-control-row">
-            <span class="dim-label">Overlay Dimness:</span>
-            <input type="range" min="10" max="85" value="50" class="dim-range-slider" id="sidebarDimSlider" oninput="handleSidebarDimChange(this.value)" />
-            <span class="dim-pct-text" id="sidebarDimText">50%</span>
-          </div>
+          <button class="customize-close-btn" onclick="toggleCustomizeSidebar(false)" title="Close">&times;</button>
         </div>
 
-        <!-- Color Palette Grid (Chrome Two-Tone Circles) -->
-        <div class="customize-card">
-          <div class="customize-section-title">Theme Colors</div>
-          <div class="theme-mode-tabs">
-            <button class="mode-tab-btn active" id="theme-mode-device" onclick="setThemeMode('device')">Device</button>
-            <button class="mode-tab-btn" id="theme-mode-dark" onclick="setThemeMode('dark')">Dark</button>
-            <button class="mode-tab-btn" id="theme-mode-light" onclick="setThemeMode('light')">Light</button>
+        <div class="customize-content customize-themes-scroll">
+          <!-- Top Actions Row: Default MR.SKY | Upload an image -->
+          <div class="chrome-top-actions">
+            <button class="chrome-action-pill" onclick="resetToDefaultTheme(true)">
+              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                <circle cx="12" cy="12" r="9"></circle>
+                <circle cx="12" cy="12" r="3.5" fill="currentColor"></circle>
+              </svg>
+              <span>Default MR.SKY</span>
+            </button>
+            <button class="chrome-action-pill" onclick="triggerWallpaperUpload()">
+              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path>
+                <polyline points="17 8 12 3 7 8"></polyline>
+                <line x1="12" y1="3" x2="12" y2="15"></line>
+              </svg>
+              <span>Upload an image</span>
+            </button>
           </div>
 
-          <div class="color-palette-grid" id="colorPaletteGrid">
-            <!-- 16 circular color swatches populated dynamically -->
+          <!-- Featured 2-Column Row: Solid colors | Rising Artists -->
+          <div class="chrome-featured-grid" id="chromeFeaturedGrid">
+            <!-- Populated dynamically -->
+          </div>
+
+          <!-- 3-Column Chrome Theme Collections Grid -->
+          <div class="chrome-collections-grid" id="chromeCollectionsGrid">
+            <!-- Populated dynamically (Asian & Pacific Islander Artists ... Geometric shapes) -->
           </div>
         </div>
+      </div>
 
-        <div class="customize-actions-bottom">
-          <button class="reset-theme-btn" onclick="resetToDefaultTheme()">Reset to Default Theme</button>
+      <!-- VIEW 3: Single Collection Sub-Gallery View (Wallpapers or Solid Colors) -->
+      <div class="customize-view" id="customizeCollectionDetailView">
+        <div class="customize-header">
+          <div class="customize-header-left">
+            <button class="customize-back-btn" onclick="showCustomizeView('themes')" title="Back to Themes">
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+                <polyline points="15 18 9 12 15 6"></polyline>
+              </svg>
+            </button>
+            <span class="customize-title" id="collectionDetailTitle">Collection</span>
+          </div>
+          <button class="customize-close-btn" onclick="toggleCustomizeSidebar(false)" title="Close">&times;</button>
+        </div>
+
+        <div class="customize-content customize-themes-scroll">
+          <div class="collection-detail-subtitle" id="collectionDetailSubtitle">Select a wallpaper to apply</div>
+          <div class="chrome-collection-items-grid" id="chromeCollectionItemsGrid">
+            <!-- Populated dynamically -->
+          </div>
         </div>
       </div>
     </aside>

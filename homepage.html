@@ -1254,6 +1254,20 @@
       const ambient = document.getElementById('wallpaper-ambient');
       const overlay = document.getElementById('wallpaper-overlay');
 
+      if (sourceUrl.startsWith('solid:')) {
+        const solidHex = sourceUrl.slice(6);
+        layer.style.backgroundImage = 'none';
+        layer.style.backgroundColor = solidHex;
+        ambient.style.backgroundImage = 'none';
+        ambient.style.display = 'none';
+        layer.style.display = 'block';
+        overlay.style.display = 'block';
+        updateDimness(currentDimness, false);
+        console.log("MRSKY_WALLPAPER:" + sourceUrl);
+        return;
+      }
+
+      layer.style.backgroundColor = '';
       layer.style.backgroundImage = `url("${sourceUrl}")`;
       ambient.style.backgroundImage = `url("${sourceUrl}")`;
 
@@ -1289,11 +1303,11 @@
 
     function setFitMode(mode) {
       currentFitMode = mode;
+      const bgImg = document.getElementById('wallpaper-layer').style.backgroundImage;
+      if (!bgImg || bgImg === 'none') return;
       applyFitStyling(mode);
-      // Save updated config if wallpaper is active
-      const url = document.getElementById('wallpaper-layer').style.backgroundImage
-        .replace(/^url\(["']?/, '').replace(/["']?\)$/, '');
-      if (url) saveWallpaperConfig(url, currentFitMode, currentDimness);
+      const url = bgImg.replace(/^url\(["']?/, '').replace(/["']?\)$/, '');
+      if (url && url !== 'none') saveWallpaperConfig(url, currentFitMode, currentDimness);
     }
 
     function updateDimness(val, save = true) {
@@ -1340,8 +1354,8 @@
       reader.readAsDataURL(file);
     }
 
-    async function resetWallpaper() {
-      if (confirm('Reset wallpaper to default clean dark theme?')) {
+    async function resetWallpaper(skipConfirm = false) {
+      if (skipConfirm || confirm('Reset wallpaper to default clean dark theme?')) {
         await clearWallpaperConfig();
         hideWallpaper();
         closeWallpaperModal();

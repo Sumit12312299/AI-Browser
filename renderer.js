@@ -778,12 +778,27 @@ function applyWallpaperTheme(imageUrl) {
     lastAppliedWallpaperUrl = null;
     ambient.style.display = "none";
     ambient.style.backgroundImage = "none";
+    ambient.style.backgroundColor = "";
     document.documentElement.style.removeProperty("--theme-accent");
     document.documentElement.style.removeProperty("--theme-glow");
     document.documentElement.style.removeProperty("--theme-tint");
     return;
   }
 
+  if (imageUrl.startsWith("solid:")) {
+    const solidHex = imageUrl.slice(6);
+    if (imageUrl === lastAppliedWallpaperUrl) return;
+    lastAppliedWallpaperUrl = imageUrl;
+    ambient.style.backgroundImage = "none";
+    ambient.style.backgroundColor = solidHex;
+    ambient.style.display = "block";
+    document.documentElement.style.setProperty("--theme-accent", solidHex);
+    document.documentElement.style.setProperty("--theme-glow", `${solidHex}55`);
+    document.documentElement.style.setProperty("--theme-tint", `${solidHex}28`);
+    return;
+  }
+
+  ambient.style.backgroundColor = "";
   // 1. Format URL cleanly with forward slashes for CSS compatibility
   const cleanUrl = imageUrl.replace(/\\/g, "/");
   if (cleanUrl === lastAppliedWallpaperUrl) {
@@ -915,8 +930,9 @@ function handleSidebarWallpaperFile(event) {
   }
 
   localStorage.removeItem("active_chrome_preset");
-  document.querySelectorAll(".chrome-theme-tile").forEach(el => el.classList.remove("active"));
+  refreshActiveCollectionHighlights("");
   applyWallpaperAcrossBrowser(fileUrl);
+  showCustomizeView("main");
   showToast("Wallpaper updated successfully", "success");
 }
 
@@ -972,60 +988,345 @@ function handleSidebarDimChange(val) {
   }, 300);
 }
 
-// Curated Google Chrome Style Themes (Offline-Ready 1080p + Accent Colors)
-const CHROME_THEME_PRESETS = [
-  { id: "material-waves",  name: "Material Waves",  file: "assets/themes/chrome-material-waves.jpg",  accent: "#3b82f6" },
-  { id: "geometric-prism", name: "Geometric Prism", file: "assets/themes/chrome-geometric-prism.jpg", accent: "#7c3aed" },
-  { id: "midnight-aurora", name: "Midnight Aurora", file: "assets/themes/chrome-midnight-aurora.jpg", accent: "#10b981" },
-  { id: "rose-nebula",     name: "Rose Nebula",     file: "assets/themes/chrome-rose-nebula.jpg",     accent: "#ec4899" },
-  { id: "sunset-horizon",  name: "Sunset Horizon",  file: "assets/themes/chrome-sunset-horizon.jpg",  accent: "#f97316" },
-  { id: "ocean-slate",     name: "Ocean Slate",     file: "assets/themes/chrome-ocean-slate.jpg",     accent: "#64748b" },
-  { id: "emerald-flora",   name: "Emerald Flora",   file: "assets/themes/chrome-emerald-flora.jpg",   accent: "#059669" },
-  { id: "cyber-neon",      name: "Cyber Neon",      file: "assets/themes/chrome-cyber-neon.jpg",      accent: "#a855f7" }
+// Complete Google Chrome Theme Collections (100% Offline-Ready)
+const CHROME_SOLID_COLORS = [
+  { id: "solid-lavender",   name: "Soft Lavender",   color: "#b39ddb", accent: "#a855f7" },
+  { id: "solid-obsidian",   name: "Midnight Slate",  color: "#141824", accent: "#3b82f6" },
+  { id: "solid-indigo",     name: "Deep Indigo",     color: "#312e81", accent: "#6366f1" },
+  { id: "solid-ocean",      name: "Ocean Navy",      color: "#1e3a5f", accent: "#0ea5e9" },
+  { id: "solid-sage",       name: "Forest Sage",     color: "#2d5a4c", accent: "#10b981" },
+  { id: "solid-terracotta", name: "Warm Terracotta", color: "#9a3412", accent: "#f97316" },
+  { id: "solid-plum",       name: "Royal Plum",      color: "#581c87", accent: "#c084fc" },
+  { id: "solid-graphite",   name: "Dark Graphite",   color: "#262933", accent: "#94a3b8" },
+  { id: "solid-crimson",    name: "Crimson Velvet",  color: "#7f1d1d", accent: "#ef4444" },
+  { id: "solid-teal",       name: "Teal Lagoon",     color: "#115e59", accent: "#14b8a6" },
+  { id: "solid-espresso",   name: "Espresso Bronze", color: "#451a03", accent: "#f59e0b" },
+  { id: "solid-steel",      name: "Steel Blue",      color: "#334155", accent: "#60a5fa" }
 ];
+
+const CHROME_FEATURED_COLLECTIONS = [
+  {
+    id: "solid-colors",
+    name: "Solid colors",
+    type: "solid",
+    coverColor: "#b39ddb",
+    subtitle: "Clean Chrome solid color backdrops",
+    items: CHROME_SOLID_COLORS
+  },
+  {
+    id: "rising-artists",
+    name: "Rising Artists",
+    type: "images",
+    cover: "assets/themes/collections/rising-coastal-sunset.jpg",
+    subtitle: "Vibrant illustrated artist backdrops",
+    items: [
+      { id: "rising-coastal-sunset", name: "Coastal Sunset", file: "assets/themes/collections/rising-coastal-sunset.jpg", accent: "#ec4899" },
+      { id: "rising-pastel-waves",   name: "Pastel Dusk",    file: "assets/themes/collections/rising-pastel-waves.jpg",   accent: "#f97316" },
+      { id: "rising-horizon-glow",   name: "Amber Horizon",  file: "assets/themes/chrome-sunset-horizon.jpg",             accent: "#f59e0b" }
+    ]
+  }
+];
+
+const CHROME_COLLECTIONS = [
+  {
+    id: "asian-pacific-artists",
+    name: "Asian & Pacific Islander Artists",
+    cover: "assets/themes/collections/asian-celestial-silk.jpg",
+    subtitle: "Celestial silk ribbons & twilight horizons",
+    items: [
+      { id: "asian-celestial-silk", name: "Celestial Silk", file: "assets/themes/collections/asian-celestial-silk.jpg", accent: "#a855f7" },
+      { id: "asian-sakura-moon",    name: "Sakura Moon",    file: "assets/themes/collections/asian-sakura-moon.jpg",    accent: "#ec4899" }
+    ]
+  },
+  {
+    id: "native-american-artists",
+    name: "Native American Artists",
+    cover: "assets/themes/collections/native-totem-crest.jpg",
+    subtitle: "Heritage formline crests & geometric weaves",
+    items: [
+      { id: "native-totem-crest",  name: "Formline Crest", file: "assets/themes/collections/native-totem-crest.jpg",  accent: "#dc2626" },
+      { id: "native-canyon-weave", name: "Canyon Weave",   file: "assets/themes/collections/native-canyon-weave.jpg", accent: "#14b8a6" }
+    ]
+  },
+  {
+    id: "lgbtq-artists",
+    name: "LGBTQ+ Artists",
+    cover: "assets/themes/collections/lgbtq-warm-prism.jpg",
+    subtitle: "Warm pastel silhouettes & luminous spectrums",
+    items: [
+      { id: "lgbtq-warm-prism",   name: "Starlight Coral", file: "assets/themes/collections/lgbtq-warm-prism.jpg",   accent: "#fb7185" },
+      { id: "lgbtq-aurora-pride", name: "Prism Aurora",    file: "assets/themes/collections/lgbtq-aurora-pride.jpg", accent: "#c084fc" }
+    ]
+  },
+  {
+    id: "latino-artists",
+    name: "Latino Artists",
+    cover: "assets/themes/collections/latino-marigold-folk.jpg",
+    subtitle: "Marigold folk blooms & terracotta sunshine",
+    items: [
+      { id: "latino-marigold-folk",  name: "Marigold Folk",  file: "assets/themes/collections/latino-marigold-folk.jpg",  accent: "#eab308" },
+      { id: "latino-terracotta-sun", name: "Terracotta Sun", file: "assets/themes/collections/latino-terracotta-sun.jpg", accent: "#ea580c" }
+    ]
+  },
+  {
+    id: "black-artists",
+    name: "Black Artists",
+    cover: "assets/themes/collections/black-botanical-pop.jpg",
+    subtitle: "Expressive botanicals & Afrofuturist gold",
+    items: [
+      { id: "black-botanical-pop", name: "Botanical Pop", file: "assets/themes/collections/black-botanical-pop.jpg", accent: "#10b981" },
+      { id: "black-afro-cosmos",   name: "Royal Cosmos",  file: "assets/themes/collections/black-afro-cosmos.jpg",   accent: "#f59e0b" }
+    ]
+  },
+  {
+    id: "landscapes",
+    name: "Landscapes",
+    cover: "assets/themes/collections/landscapes-desert-arch.jpg",
+    subtitle: "Sandstone arches, alpine lakes & auroras",
+    items: [
+      { id: "landscapes-desert-arch",   name: "Desert Arch",     file: "assets/themes/collections/landscapes-desert-arch.jpg",   accent: "#ea580c" },
+      { id: "landscapes-alpine-fjord",  name: "Alpine Mirror",   file: "assets/themes/collections/landscapes-alpine-fjord.jpg",  accent: "#38bdf8" },
+      { id: "landscapes-aurora",        name: "Midnight Aurora", file: "assets/themes/chrome-midnight-aurora.jpg",                accent: "#10b981" },
+      { id: "landscapes-sunset",        name: "Sunset Horizon",  file: "assets/themes/chrome-sunset-horizon.jpg",                 accent: "#f97316" }
+    ]
+  },
+  {
+    id: "textures",
+    name: "Textures",
+    cover: "assets/themes/collections/textures-cyan-lattice.jpg",
+    subtitle: "Architectural glass, carbon & slate surfaces",
+    items: [
+      { id: "textures-cyan-lattice",   name: "Glass Lattice",   file: "assets/themes/collections/textures-cyan-lattice.jpg",   accent: "#06b6d4" },
+      { id: "textures-obsidian-weave", name: "Obsidian Weave",  file: "assets/themes/collections/textures-obsidian-weave.jpg", accent: "#64748b" },
+      { id: "textures-ocean-slate",    name: "Ocean Slate",     file: "assets/themes/chrome-ocean-slate.jpg",                  accent: "#475569" }
+    ]
+  },
+  {
+    id: "life",
+    name: "Life",
+    cover: "assets/themes/collections/life-amber-honeycomb.jpg",
+    subtitle: "Organic macro textures & natural glow",
+    items: [
+      { id: "life-amber-honeycomb", name: "Golden Honeycomb", file: "assets/themes/collections/life-amber-honeycomb.jpg", accent: "#f59e0b" },
+      { id: "life-biolume-reef",    name: "Biolume Reef",     file: "assets/themes/collections/life-biolume-reef.jpg",    accent: "#2dd4bf" },
+      { id: "life-emerald-flora",   name: "Emerald Flora",    file: "assets/themes/chrome-emerald-flora.jpg",             accent: "#059669" }
+    ]
+  },
+  {
+    id: "earth",
+    name: "Earth",
+    cover: "assets/themes/collections/earth-orbital-sunrise.jpg",
+    subtitle: "Orbital horizons & planetary vistas",
+    items: [
+      { id: "earth-orbital-sunrise", name: "Orbital Sunrise", file: "assets/themes/collections/earth-orbital-sunrise.jpg", accent: "#f97316" },
+      { id: "earth-blue-marble",     name: "Blue Horizon",    file: "assets/themes/collections/earth-blue-marble.jpg",     accent: "#38bdf8" },
+      { id: "earth-polar-aurora",    name: "Polar Lights",    file: "assets/themes/chrome-midnight-aurora.jpg",            accent: "#10b981" }
+    ]
+  },
+  {
+    id: "art",
+    name: "Art",
+    cover: "assets/themes/collections/art-amber-cobalt.jpg",
+    subtitle: "Painterly abstracts & expressive gradients",
+    items: [
+      { id: "art-amber-cobalt",   name: "Amber & Cobalt",  file: "assets/themes/collections/art-amber-cobalt.jpg",  accent: "#f59e0b" },
+      { id: "art-kinetic-ink",    name: "Kinetic Ink",     file: "assets/themes/collections/art-kinetic-ink.jpg",   accent: "#ec4899" },
+      { id: "art-rose-nebula",    name: "Rose Nebula",     file: "assets/themes/chrome-rose-nebula.jpg",            accent: "#ec4899" },
+      { id: "art-material-waves", name: "Material Waves",  file: "assets/themes/chrome-material-waves.jpg",         accent: "#3b82f6" }
+    ]
+  },
+  {
+    id: "cityscapes",
+    name: "Cityscapes",
+    cover: "assets/themes/collections/cityscapes-twilight-bokeh.jpg",
+    subtitle: "Twilight skylines & neon avenues",
+    items: [
+      { id: "cityscapes-twilight-bokeh", name: "Twilight Bokeh", file: "assets/themes/collections/cityscapes-twilight-bokeh.jpg", accent: "#f59e0b" },
+      { id: "cityscapes-neon-avenue",    name: "Neon Avenue",    file: "assets/themes/collections/cityscapes-neon-avenue.jpg",    accent: "#38bdf8" },
+      { id: "cityscapes-cyber-neon",     name: "Cyber Neon",     file: "assets/themes/chrome-cyber-neon.jpg",                     accent: "#a855f7" }
+    ]
+  },
+  {
+    id: "geometric-shapes",
+    name: "Geometric shapes",
+    cover: "assets/themes/collections/geometric-mint-facets.jpg",
+    subtitle: "Low-poly facets & architectural shards",
+    items: [
+      { id: "geometric-mint-facets",   name: "Sage Facets",     file: "assets/themes/collections/geometric-mint-facets.jpg",   accent: "#10b981" },
+      { id: "geometric-cobalt-shards", name: "Cobalt Shards",   file: "assets/themes/collections/geometric-cobalt-shards.jpg", accent: "#6366f1" },
+      { id: "geometric-prism",         name: "Geometric Prism", file: "assets/themes/chrome-geometric-prism.jpg",              accent: "#7c3aed" }
+    ]
+  }
+];
+
+let activeCollectionId = null;
 
 function getThemeAssetUrl(relPath) {
   return "file:///" + path.join(__dirname, relPath).replace(/\\/g, "/");
 }
 
+function getAllCollections() {
+  return [...CHROME_FEATURED_COLLECTIONS, ...CHROME_COLLECTIONS];
+}
+
+function showCustomizeView(viewName) {
+  const views = {
+    main: document.getElementById("customizeMainView"),
+    themes: document.getElementById("customizeThemesView"),
+    detail: document.getElementById("customizeCollectionDetailView")
+  };
+  Object.entries(views).forEach(([key, el]) => {
+    if (el) el.classList.toggle("active", key === viewName);
+  });
+}
+
+function renderQuickThemesStrip() {
+  const strip = document.getElementById("quickThemesStrip");
+  if (!strip) return;
+  strip.innerHTML = "";
+  const quickPicks = ["rising-artists", "landscapes", "earth", "geometric-shapes"];
+  const allCols = getAllCollections();
+  quickPicks.forEach((cid) => {
+    const col = allCols.find(c => c.id === cid);
+    if (!col || !col.cover) return;
+    const item = document.createElement("div");
+    item.className = "quick-theme-mini";
+    item.title = `Browse ${col.name}`;
+    item.innerHTML = `<img src="${getThemeAssetUrl(col.cover)}" alt="${col.name}" loading="lazy" />`;
+    item.onclick = () => openCollectionDetail(col.id);
+    strip.appendChild(item);
+  });
+}
+
 function initChromeThemesGallery() {
-  const grid = document.getElementById("chromeThemesGrid");
-  if (!grid) return;
-  grid.innerHTML = "";
+  renderQuickThemesStrip();
+
+  const featuredGrid = document.getElementById("chromeFeaturedGrid");
+  const collectionsGrid = document.getElementById("chromeCollectionsGrid");
+  const activePresetId = localStorage.getItem("active_chrome_preset") || "";
+
+  if (featuredGrid) {
+    featuredGrid.innerHTML = "";
+    CHROME_FEATURED_COLLECTIONS.forEach((col) => {
+      const card = document.createElement("div");
+      const hasActive = col.items.some(item => item.id === activePresetId);
+      card.className = "chrome-featured-card" + (hasActive ? " active" : "");
+      card.dataset.collectionId = col.id;
+      card.title = `Open ${col.name}`;
+
+      const thumbHtml = col.type === "solid"
+        ? `<div class="chrome-featured-thumb-box" style="background: ${col.coverColor};"></div>`
+        : `<div class="chrome-featured-thumb-box"><img src="${getThemeAssetUrl(col.cover)}" alt="${col.name}" loading="lazy" /></div>`;
+
+      card.innerHTML = `${thumbHtml}<div class="chrome-featured-label">${col.name}</div>`;
+      card.onclick = () => openCollectionDetail(col.id);
+      featuredGrid.appendChild(card);
+    });
+  }
+
+  if (collectionsGrid) {
+    collectionsGrid.innerHTML = "";
+    CHROME_COLLECTIONS.forEach((col) => {
+      const card = document.createElement("div");
+      const hasActive = col.items.some(item => item.id === activePresetId);
+      card.className = "chrome-collection-card" + (hasActive ? " active" : "");
+      card.dataset.collectionId = col.id;
+      card.title = `Open ${col.name}`;
+
+      card.innerHTML = `
+        <div class="chrome-collection-thumb-box">
+          <img src="${getThemeAssetUrl(col.cover)}" alt="${col.name}" loading="lazy" />
+        </div>
+        <div class="chrome-collection-label">${col.name}</div>
+      `;
+      card.onclick = () => openCollectionDetail(col.id);
+      collectionsGrid.appendChild(card);
+    });
+  }
+}
+
+function openCollectionDetail(collectionId) {
+  const col = getAllCollections().find(c => c.id === collectionId);
+  if (!col) return;
+  activeCollectionId = collectionId;
+
+  const titleEl = document.getElementById("collectionDetailTitle");
+  const subEl = document.getElementById("collectionDetailSubtitle");
+  const itemsGrid = document.getElementById("chromeCollectionItemsGrid");
+  if (titleEl) titleEl.innerText = col.name;
+  if (subEl) subEl.innerText = col.subtitle || "Select a wallpaper to apply";
+  if (!itemsGrid) return;
+
+  const isSolid = col.type === "solid";
+  itemsGrid.className = "chrome-collection-items-grid" + (isSolid ? " solid-grid" : "");
+  itemsGrid.innerHTML = "";
 
   const activePresetId = localStorage.getItem("active_chrome_preset") || "";
 
-  CHROME_THEME_PRESETS.forEach((theme) => {
-    const tile = document.createElement("div");
-    tile.className = "chrome-theme-tile" + (activePresetId === theme.id ? " active" : "");
-    tile.dataset.themeId = theme.id;
-    tile.title = `Apply ${theme.name} theme`;
+  col.items.forEach((item) => {
+    const card = document.createElement("div");
+    card.className = "chrome-item-card" + (activePresetId === item.id ? " active" : "");
+    card.dataset.themeId = item.id;
+    card.title = `Apply ${item.name}`;
 
-    const thumbUrl = getThemeAssetUrl(theme.file);
-    tile.innerHTML = `
-      <img class="chrome-theme-thumb" src="${thumbUrl}" alt="${theme.name}" loading="lazy" />
-      <span class="chrome-theme-dot" style="background: ${theme.accent};"></span>
-      <div class="chrome-theme-label">${theme.name}</div>
-    `;
+    if (isSolid) {
+      card.style.background = item.color;
+      card.innerHTML = `
+        <span class="chrome-item-dot" style="background: ${item.accent};"></span>
+        <div class="chrome-item-label">${item.name}</div>
+      `;
+      card.onclick = () => applySolidColorTheme(item);
+    } else {
+      card.innerHTML = `
+        <img src="${getThemeAssetUrl(item.file)}" alt="${item.name}" loading="lazy" />
+        <span class="chrome-item-dot" style="background: ${item.accent};"></span>
+        <div class="chrome-item-label">${item.name}</div>
+      `;
+      card.onclick = () => applyChromeThemePreset(item);
+    }
 
-    tile.onclick = () => applyChromeThemePreset(theme);
-    grid.appendChild(tile);
+    itemsGrid.appendChild(card);
   });
+
+  showCustomizeView("detail");
 }
 
 function applyChromeThemePreset(theme) {
   const fullUrl = getThemeAssetUrl(theme.file);
   localStorage.setItem("active_chrome_preset", theme.id);
-  document.querySelectorAll(".chrome-theme-tile").forEach((el) => {
-    el.classList.toggle("active", el.dataset.themeId === theme.id);
-  });
+  refreshActiveCollectionHighlights(theme.id);
 
   applyWallpaperAcrossBrowser(fullUrl, {
     accentColor: theme.accent,
     fit: "cover",
     dim: "35"
   });
-  showToast(`Applied Chrome Theme: ${theme.name}`, "success");
+  showToast(`Applied Theme: ${theme.name}`, "success");
+}
+
+function applySolidColorTheme(solidItem) {
+  const solidSource = `solid:${solidItem.color}`;
+  localStorage.setItem("active_chrome_preset", solidItem.id);
+  refreshActiveCollectionHighlights(solidItem.id);
+
+  applyWallpaperAcrossBrowser(solidSource, {
+    accentColor: solidItem.accent,
+    fit: "cover",
+    dim: "18"
+  });
+  showToast(`Applied Color: ${solidItem.name}`, "success");
+}
+
+function refreshActiveCollectionHighlights(activeId) {
+  document.querySelectorAll(".chrome-item-card").forEach((el) => {
+    el.classList.toggle("active", el.dataset.themeId === activeId);
+  });
+  const allCols = getAllCollections();
+  document.querySelectorAll(".chrome-featured-card, .chrome-collection-card").forEach((el) => {
+    const col = allCols.find(c => c.id === el.dataset.collectionId);
+    const hasMatch = !!(col && col.items.some(i => i.id === activeId));
+    el.classList.toggle("active", hasMatch);
+  });
 }
 
 async function loadDetectedChromeTheme() {
@@ -1051,7 +1352,7 @@ async function importGoogleChromeTheme() {
     }
 
     localStorage.removeItem("active_chrome_preset");
-    document.querySelectorAll(".chrome-theme-tile").forEach(el => el.classList.remove("active"));
+    refreshActiveCollectionHighlights("");
 
     applyWallpaperAcrossBrowser(res.url, {
       accentColor: res.accentColor || undefined,
@@ -1123,22 +1424,23 @@ function setThemeMode(mode) {
   localStorage.setItem("theme_mode_pref", mode);
 }
 
-function resetToDefaultTheme() {
-  if (confirm("Reset theme and wallpaper to default?")) {
+function resetToDefaultTheme(skipConfirm = false) {
+  if (skipConfirm || confirm("Reset theme and wallpaper to default?")) {
     ipcRenderer.invoke("clear-wallpaper-config");
     localStorage.removeItem("wallpaper_url");
     localStorage.removeItem("theme_custom_accent");
     localStorage.removeItem("active_chrome_preset");
-    document.querySelectorAll(".chrome-theme-tile").forEach(el => el.classList.remove("active"));
+    refreshActiveCollectionHighlights("");
     applyWallpaperTheme(null);
     document.querySelectorAll("#webviews webview").forEach(wv => {
       wv.executeJavaScript(`
         try {
-          if (typeof resetWallpaper === 'function') resetWallpaper();
+          if (typeof resetWallpaper === 'function') resetWallpaper(true);
         } catch(e) {}
       `);
     });
-    toggleCustomizeSidebar(false);
+    showCustomizeView("main");
+    if (!skipConfirm) toggleCustomizeSidebar(false);
     showToast("Theme reset to default", "info");
   }
 }
