@@ -86,11 +86,11 @@
       z-index: -1;
     }
 
-    /* Top Bar - Minimal Clock in Top Right */
+    /* Top Bar - Animated Glassmorphic Clock in Top Right */
     .top-bar {
       position: absolute;
-      top: 24px;
-      right: 32px;
+      top: 20px;
+      right: 26px;
       display: flex;
       justify-content: flex-end;
       align-items: center;
@@ -98,15 +98,201 @@
     }
 
     .clock-widget {
+      position: relative;
+      display: flex;
+      align-items: center;
+      gap: 12px;
+      padding: 8px 15px 8px 10px;
+      border-radius: 18px;
+      background: linear-gradient(135deg, rgba(15, 20, 32, 0.72) 0%, rgba(22, 30, 48, 0.56) 100%);
+      border: 1px solid rgba(125, 211, 252, 0.2);
+      backdrop-filter: blur(16px) saturate(1.4);
+      -webkit-backdrop-filter: blur(16px) saturate(1.4);
+      box-shadow: 0 8px 28px rgba(0, 0, 0, 0.42), inset 0 1px 0 rgba(255, 255, 255, 0.12);
+      cursor: pointer;
+      user-select: none;
+      overflow: hidden;
+      transition: transform 0.22s cubic-bezier(0.22, 1, 0.36, 1), border-color 0.22s ease, box-shadow 0.22s ease, padding 0.22s ease;
+    }
+
+    .clock-widget::before {
+      content: "";
+      position: absolute;
+      inset: 0;
+      background: linear-gradient(110deg, transparent 20%, rgba(56, 189, 248, 0.09) 50%, transparent 80%);
+      transform: translate3d(-120%, 0, 0);
+      transition: transform 0.65s ease;
+      pointer-events: none;
+    }
+
+    .clock-widget:hover::before {
+      transform: translate3d(120%, 0, 0);
+    }
+
+    .clock-widget:hover {
+      transform: translate3d(0, -2px, 0);
+      border-color: rgba(56, 189, 248, 0.45);
+      box-shadow: 0 12px 34px rgba(0, 0, 0, 0.52), 0 0 22px rgba(56, 189, 248, 0.16), inset 0 1px 0 rgba(255, 255, 255, 0.2);
+    }
+
+    .clock-gif-frame {
+      position: relative;
+      width: 42px;
+      height: 42px;
+      border-radius: 50%;
+      background: radial-gradient(circle, rgba(56, 189, 248, 0.16) 0%, rgba(10, 14, 24, 0.9) 72%);
+      border: 1px solid rgba(56, 189, 248, 0.25);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      flex-shrink: 0;
+      box-shadow: 0 0 14px rgba(56, 189, 248, 0.2);
+      transition: width 0.22s cubic-bezier(0.22, 1, 0.36, 1), height 0.22s cubic-bezier(0.22, 1, 0.36, 1), box-shadow 0.22s ease;
+    }
+
+    .clock-gif-img {
+      width: 38px;
+      height: 38px;
+      border-radius: 50%;
+      object-fit: contain;
+      mix-blend-mode: screen;
+      pointer-events: none;
+      transition: width 0.22s cubic-bezier(0.22, 1, 0.36, 1), height 0.22s cubic-bezier(0.22, 1, 0.36, 1);
+    }
+
+    .clock-details {
+      display: flex;
+      flex-direction: column;
+      gap: 2px;
+    }
+
+    .clock-time-row {
+      display: flex;
+      align-items: baseline;
+      gap: 4px;
       font-family: 'JetBrains Mono', monospace;
-      font-size: 12px;
-      color: #cbd5e1;
-      background: rgba(20, 24, 34, 0.65);
-      padding: 5px 12px;
+      line-height: 1.05;
+    }
+
+    .clock-hm {
+      font-size: 19px;
+      font-weight: 700;
+      letter-spacing: -0.4px;
+      color: #f8fafc;
+      text-shadow: 0 2px 10px rgba(0, 0, 0, 0.65);
+      font-variant-numeric: tabular-nums;
+      transition: font-size 0.22s ease;
+    }
+
+    .clock-colon {
+      display: inline-block;
+      color: #38bdf8;
+      margin: 0 1px;
+      animation: colonPulse 1s ease-in-out infinite;
+    }
+
+    @keyframes colonPulse {
+      0%, 100% { opacity: 1; text-shadow: 0 0 8px rgba(56, 189, 248, 0.7); }
+      50% { opacity: 0.35; text-shadow: none; }
+    }
+
+    .clock-sec-wrap {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      min-width: 24px;
+      padding: 2px 5px;
       border-radius: 6px;
-      border: 1px solid rgba(255, 255, 255, 0.1);
-      backdrop-filter: blur(12px);
-      text-shadow: 0 1px 4px rgba(0, 0, 0, 0.6);
+      background: rgba(56, 189, 248, 0.14);
+      border: 1px solid rgba(56, 189, 248, 0.26);
+      font-size: 11.5px;
+      font-weight: 600;
+      color: #7dd3fc;
+      font-variant-numeric: tabular-nums;
+      overflow: hidden;
+    }
+
+    .clock-sec-val {
+      display: inline-block;
+    }
+
+    .clock-sec-val.tick-anim {
+      animation: secTickSlide 0.28s cubic-bezier(0.22, 1, 0.36, 1);
+    }
+
+    @keyframes secTickSlide {
+      0% { opacity: 0; transform: translate3d(0, 7px, 0); }
+      100% { opacity: 1; transform: translate3d(0, 0, 0); }
+    }
+
+    .clock-ampm {
+      font-size: 10px;
+      font-weight: 700;
+      letter-spacing: 0.5px;
+      color: #94a3b8;
+      margin-left: 2px;
+      text-transform: uppercase;
+    }
+
+    .clock-meta-row {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      font-size: 11px;
+      font-weight: 500;
+      color: #94a3b8;
+      letter-spacing: 0.15px;
+    }
+
+    .clock-live-dot {
+      width: 6px;
+      height: 6px;
+      border-radius: 50%;
+      background: #22c55e;
+      box-shadow: 0 0 8px rgba(34, 197, 94, 0.85);
+      animation: liveDotBeat 2s ease-in-out infinite;
+    }
+
+    @keyframes liveDotBeat {
+      0%, 100% { transform: scale(1); opacity: 1; }
+      50% { transform: scale(0.75); opacity: 0.55; }
+    }
+
+    .clock-greeting {
+      color: #7dd3fc;
+      font-weight: 600;
+      opacity: 0.9;
+    }
+
+    /* Expanded Showcase Clock Mode (Click to toggle) */
+    .clock-widget.expanded {
+      padding: 12px 20px 12px 14px;
+      gap: 15px;
+      border-radius: 22px;
+    }
+
+    .clock-widget.expanded .clock-gif-frame {
+      width: 56px;
+      height: 56px;
+    }
+
+    .clock-widget.expanded .clock-gif-img {
+      width: 52px;
+      height: 52px;
+    }
+
+    .clock-widget.expanded .clock-hm {
+      font-size: 26px;
+    }
+
+    .clock-widget.expanded .clock-sec-wrap {
+      font-size: 13px;
+      min-width: 28px;
+      padding: 3px 6px;
+    }
+
+    .clock-widget.expanded .clock-meta-row {
+      font-size: 12px;
     }
 
     /* Main Center Container */
@@ -625,9 +811,26 @@
   <div id="wallpaper-overlay"></div>
   <div class="bg-grid"></div>
 
-  <!-- Top Bar: Clock Only in Top Right -->
+  <!-- Top Bar: Animated Glassmorphic Clock with Looping Clock GIF -->
   <div class="top-bar">
-    <div class="clock-widget" id="liveClock">00:00:00</div>
+    <div class="clock-widget" id="liveClock" onclick="toggleClockSize()" title="Click to toggle Compact / Large Clock">
+      <div class="clock-gif-frame">
+        <img src="assets/clock-orbit.gif" alt="Animated Clock" class="clock-gif-img" />
+      </div>
+      <div class="clock-details">
+        <div class="clock-time-row">
+          <span class="clock-hm"><span id="clockHour">00</span><span class="clock-colon">:</span><span id="clockMin">00</span></span>
+          <span class="clock-sec-wrap"><span class="clock-sec-val" id="clockSec">00</span></span>
+          <span class="clock-ampm" id="clockAmPm">AM</span>
+        </div>
+        <div class="clock-meta-row">
+          <span class="clock-live-dot"></span>
+          <span id="clockDate">Tue, 9 Dec</span>
+          <span>&bull;</span>
+          <span class="clock-greeting" id="clockGreeting">Hello</span>
+        </div>
+      </div>
+    </div>
   </div>
 
   <!-- Hero Content -->
@@ -738,11 +941,72 @@
   </div>
 
   <script>
-    // Live Clock Widget
+    // Live Animated Clock Widget
+    let lastSecStr = "";
+
+    function getGreetingForHour(h) {
+      if (h >= 5 && h < 12) return "Morning";
+      if (h >= 12 && h < 17) return "Afternoon";
+      if (h >= 17 && h < 21) return "Evening";
+      return "Night";
+    }
+
     function updateClock() {
       const now = new Date();
-      document.getElementById('liveClock').innerText = now.toLocaleTimeString();
+      const rawH = now.getHours();
+      const ampm = rawH >= 12 ? "PM" : "AM";
+      const h12 = rawH % 12 || 12;
+      const hStr = String(h12).padStart(2, "0");
+      const mStr = String(now.getMinutes()).padStart(2, "0");
+      const sStr = String(now.getSeconds()).padStart(2, "0");
+
+      const hEl = document.getElementById("clockHour");
+      const mEl = document.getElementById("clockMin");
+      const sEl = document.getElementById("clockSec");
+      const ampmEl = document.getElementById("clockAmPm");
+      const dateEl = document.getElementById("clockDate");
+      const greetEl = document.getElementById("clockGreeting");
+
+      if (hEl && hEl.innerText !== hStr) hEl.innerText = hStr;
+      if (mEl && mEl.innerText !== mStr) mEl.innerText = mStr;
+      if (ampmEl && ampmEl.innerText !== ampm) ampmEl.innerText = ampm;
+
+      if (sEl && sStr !== lastSecStr) {
+        lastSecStr = sStr;
+        sEl.innerText = sStr;
+        sEl.classList.remove("tick-anim");
+        void sEl.offsetWidth; // trigger lightweight animation restart on second tick
+        sEl.classList.add("tick-anim");
+      }
+
+      if (dateEl) {
+        const formattedDate = now.toLocaleDateString("en-US", {
+          weekday: "short",
+          month: "short",
+          day: "numeric"
+        });
+        if (dateEl.innerText !== formattedDate) dateEl.innerText = formattedDate;
+      }
+
+      if (greetEl) {
+        const g = getGreetingForHour(rawH);
+        if (greetEl.innerText !== g) greetEl.innerText = g;
+      }
     }
+
+    function toggleClockSize() {
+      const widget = document.getElementById("liveClock");
+      if (!widget) return;
+      widget.classList.toggle("expanded");
+      try {
+        localStorage.setItem("mrsky_clock_expanded", widget.classList.contains("expanded") ? "true" : "false");
+      } catch (e) {}
+    }
+
+    if (localStorage.getItem("mrsky_clock_expanded") === "true") {
+      document.getElementById("liveClock")?.classList.add("expanded");
+    }
+
     setInterval(updateClock, 1000);
     updateClock();
 
